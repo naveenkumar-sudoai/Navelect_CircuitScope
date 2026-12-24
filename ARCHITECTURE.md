@@ -1,0 +1,445 @@
+# Architecture
+
+> Status: implemented foundation plus the first first-order analysis slice
+> (0.1.0). `cs-analysis` now contains a board-plane thermal solver and a
+> first-order microstrip signal-integrity model; full 3D/CFD/EM solvers remain
+> planned. Last reviewed 2026-12-24.
+
+## 1. System overview
+
+CircuitScope is a native Rust desktop application. The engineering model is
+independent of the UI, so import, validation and later solver adapters can be
+tested without starting a window.
+
+```text
+                 .kicad_pcb / .kicad_pro / folder / drop
+                                  │
+                                  ▼
+  ┌────────────────────────── cs-kicad ───────────────────────────┐
+  │ project discovery → S-expression reader → typed board import  │
+  │ outline stitching, layer expansion, net resolution, limits    │
+  └──────────────────────────────┬────────────────────────────────┘
+                                 │ Board
+                                 ▼
+  ┌────────────────────────── cs-core ────────────────────────────┐
+  │ Board, Footprint, Pad, Track, Via, Zone, Graphic, Stackup,    │
+  │ BoardOutline, NetSummary, Geometry, Finding                   │
+  │ structural audit · serialisable data model                    │
+  └──────────────────────────────┬────────────────────────────────┘
+                                 │
+                                 ├──────────────► cs-analysis
+                                 │               thermal + microstrip SI
+                                 │               (no UI, first-party models)
+                                 │
+                                 ▼
+  ┌────────────────────────── cs-app ─────────────────────────────┐
+  │ Document: project + layer state + selection + 2D/3D cameras   │
+  │      ├── View2D  ← egui painter, CPU hit-testing              │
+  │      ├── scene   ← CPU mesh builder (board/copper/silk/bodies) │
+  │      ├── View3D + renderer3d ← wgpu offscreen MSAA + depth    │
+  │      ├── sidebar (Layers/Parts/Nets/Issues/Analyze)           │
+  │      ├── analysis state / overlays / waveform                 │
+  │      └── inspector (provenance-aware item details)            │
+  └───────────────────────────────────────────────────────────────┘
+```
+
+No network, AI provider or external process is required for this path.
+
+## 2. Crate map
+
+### `crates/cs-core`
+
+UI-independent data. Public modules:
+
+- `geometry` — `Point` (millimetres, Y down), `Rect`, arc reconstruction
+  (`arc_through_points`), point-in-polygon, area/bounds helpers.
+- `board` — `Board` and all physical entities. Also `Board::rebuild_derived`,
+  which computes net summaries and statistics after import.
+- `validation` — `Finding`, `Severity`, `ItemRef`, `audit_board`.
+- `project` — `LoadedProject` (resolved files + `Board`) and file summary.
+
+Design constraints:
+
+- No egui/wgpu dependencies.
+- Serialisable with `serde` for the future reusable project file.
+- Physical file values are retained; imported values are not silently replaced
+  by defaults. Where a display fallback is needed (for example thickness in the
+  3D view) the UI must label it as a fallback.
+
+Key model conventions:
+
+- Board coordinates: `f64` millimetres, X right, Y down (KiCad convention).
+- `Point::rotate_kicad_degrees` implements `x'=x cos a + y sin a`,
+  `y'=-x sin a + y cos a`.
+- Back-side footprint child coordinates are used as stored, without a second
+  mirror. This was empirically checked against pad-to-track connectivity in
+  three real boards.
+- Graphics arcs/circles are sampled during import because the model is a
+  rendering/analysis geometry layer, not a reconstructed KiCad library.
+- Tracks keep both source endpoints/midpoint and a sampled centreline plus
+  geometric length.
+- Zone outlines and `filled_polygon` copper are distinct. A zone outline
+  without fill data is never rendered as copper.
+- `StackupLayer` preserves thickness/material/epsilon/loss tangent and whether
+  it is copper, dielectric, mask, paste, silk or other.
+
+### `crates/cs-kicad`
+
+- `sexpr` — a general, source-located S-expression parser. It does not use
+  regexes for board structure. Unknown nodes remain representable to callers;
+  malformed files return file/line/column diagnostics.
+- `importer` — project resolution and the typed importer.
+- `outline` — reconstructs `Edge.Cuts` loops by stitching line/arc/polygon
+  segments with quantised endpoint matching and reports open chains.
+
+Import pipeline:
+
+1. Resolve directory/project/board; discover schematics and BOM-like files.
+2. Read and parse the S-expression tree.
+3. Read header and layers.
+4. Read stackup and derive physical copper order/thickness fallback.
+5. Read legacy net table, board graphics, segments/arcs, vias, zones and
+   footprints.
+6. Reconstruct board outline from all `Edge.Cuts` graphics (including
+   footprint-level ones).
+7. Rebuild net summaries and statistics.
+8. Run the structural audit and append import-specific findings.
+9. Resolve optional `.kicad_pro` JSON for validity only; add missing-file
+   findings without blocking board import.
+
+Explicitly supported/reported:
+
+- KiCad 10 net names (`(net "GND")`) and legacy numeric net tables
+  (`(net 1)` / `(net 1 "GND")`).
+- `footprint` and legacy `module` nodes.
+- Pad kinds/shapes, layer wildcards (`*.Cu`, `*.Mask`), drill circles/ovals,
+  round-rect ratio, net assignment.
+- Segment and arc tracks, through/blind/micro via spans.
+- Zone outlines and filled polygons across single or multiple layers.
+- Footprint properties and fallback `fp_text` reference/value.
+- 3D model references (path, offset, scale, rotate) without tessellation.
+- Curves are sampled; unsupported constructs are reported rather than causing
+  the whole board to fail.
+
+Limitations recorded in findings/UI:
+
+- Custom pads use an enclosing rectangle for rendering.
+- Footprint-embedded zones are skipped.
+- Copper board graphics are displayed but have no net association in the
+  imported model.
+- Numeric net codes not found in a legacy table are reported as unresolved.
+- Zone fills not present in a refilled file are reported.
+
+### `crates/cs-analysis`
+
+UI-independent analysis engines and their validation tests. The crate depends
+on `cs-core` and `thiserror`; it has no egui/wgpu dependency. The first slice
+contains:
+
+- `thermal` — steady-state 2D finite-volume board-plane conduction with
+  top/bottom convection. It builds a per-cell copper-coverage field from
+  zones, tracks, vias, pads and copper graphics, averages thickness-weighted
+  in-plane conductivity, distributes heat sources over component
+  fabrication/footprint bounds by
+  cell overlap and solves a sparse matrix with Jacobi-preconditioned
+  conjugate gradients. Exposes `ThermalSettings`, `ThermalAssessment`,
+  `ThermalResult` and explicit readiness/error types.
+- `signal` — selected-net outer-layer microstrip extraction from stackup
+  dielectric thickness/permittivity, nearest inward reference-plane coverage
+  checks and the classic zero-thickness microstrip equations. A lossless
+  ideal transmission line is then simulated in the time domain for a
+  finite-rise step, source/load reflection coefficients and sampled
+  source/load waveforms. Exposes `SignalLine`, `Termination`, `StepResponse`
+  and `SignalError`.
+
+The crate returns structured results and explanations; `cs-app` owns the
+analysis workspace state, overlays and waveform playback. Unsupported models
+(inner-layer stripline, junction/case thermal paths, CFD/radiation, lossy or
+coupled lines) are rejected or documented rather than silently approximated.
+
+### `crates/cs-app`
+
+Application modules:
+
+| Module | Responsibility |
+|---|---|
+| `app.rs` | eframe application, load/dialog jobs, top/status chrome, keyboard shortcuts, screenshot mode, selection spec resolution |
+| `document.rs` | Open project workspace state: layer visibility, selection, net highlight, measurement, cameras, cached render data, current GPU scene |
+| `analysis.rs` | Analysis mode/thermal state, thermal readiness and solve dispatch, thermal overlay/result panel |
+| `signal_ui.rs` | Selected-net signal state, microstrip extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
+| `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
+| `shapes.rs` | Backwards-compatible re-export of `cs-core::pad_geometry` for 2D/3D pads |
+| `view2d.rs` | 2D camera, painting, layer composition, labels, thermal heatmap, picking, measurement, 2D selection |
+| `view3d.rs` | Orbit camera, input, picking, selection overlay, labels, HUD, axis gizmo |
+| `scene.rs` | CPU scene mesh: board slab/sides, copper pours/tracks/pads/vias, silk, component envelopes, layer stack, thermal overlay mesh |
+| `renderer3d.rs` + `.wgsl` | wgpu offscreen target, MSAA, depth, shaders, egui callback compositing |
+| `sidebar.rs` | Layers/Parts/Nets/Issues/Analyze navigator |
+| `inspector.rs` | Read-only board/component/pad/track/via/zone/net/layer inspector actions |
+| `chrome.rs` | Welcome, toolbar, drop overlay, welcome art |
+| `theme.rs`, `widgets.rs` | Colours, fonts, style, reusable controls |
+| `workspace.rs` | View mode / navigator tab enums |
+
+## 3. Document and state flow
+
+`CircuitScopeApp` owns:
+
+- optional `Document`,
+- current `ViewMode` (2D/3D),
+- navigator tab and search string,
+- background import/dialog receivers,
+- screenshot state and toast.
+
+`Document` owns:
+
+- `LoadedProject`,
+- `Vec<LayerView>` with separate 2D and 3D visibility flags,
+- `BoardRenderData` (triangulated board outline and zone fills),
+- selection/hover/net highlight and measurement state,
+- `View2D` and `View3D` camera state,
+- `AnalysisState` (thermal settings/powers/result, SI state and the active
+  analysis mode),
+- a cached `Arc<GpuScene>` and a dirty flag.
+
+`Document::ensure_scene` rebuilds the CPU scene when 3D layer visibility, net
+highlight, scene mode, project or the thermal result/mode/overlay changes.
+Selection itself does not require a mesh rebuild; it is drawn as an overlay.
+The scene revision is carried to the GPU callback so the vertex buffer is
+uploaded only when the CPU scene changes.
+
+Layer visibility uses:
+
+- 2D: top-side preset shows top copper, Edge.Cuts and F.SilkS. Bottom view
+  toggles to bottom copper/silk. Technical layers have active-in-view state.
+- 3D: copper and silkscreen are active; masks, paste, fab and courtyard are not
+  rendered in 3D. The sidebar states this.
+- Exploded stack mode: visible copper layers are separated by a fixed 7 mm
+  pitch. Entering the mode from the UI selects the Iso camera to avoid overlap.
+
+This separation keeps 2D layer inspection and 3D copper inspection useful
+without implying that every KiCad fabrication layer has a 3D representation.
+
+## 4. Rendering
+
+### 2D
+
+- The canvas uses `egui::Painter` clipped to its rectangle.
+- World→screen transform maps millimetres to points, with X mirrored for the
+  bottom side. Zoom anchors under the cursor. Primary drag pans; click selects
+  except in measure mode.
+- The board is filled from a cached triangulation with real holes/islands.
+- Copper pours are muted toward the substrate colour; tracks/pads remain vivid.
+  This is a visual choice that keeps routes legible over large planes.
+- Component labels are priority-sorted (selected, hovered, then larger
+  footprints) and collision-avoided in screen space. The complete list is
+  always available in the Parts tab.
+- Hit-testing is CPU-side and prioritised: pads, vias, footprints, tracks.
+- Picking/selection uses board coordinates, not screen pixels, so switching
+  Top/Bottom preserves the logical item.
+- Net highlight dims unrelated copper and uses the interface accent for the
+  selected net. Zones remain semi-transparent when highlighted.
+- When a thermal result exists and the thermal mode/overlay is active, active
+  board cells are painted as a translucent temperature mesh above the board,
+  with a temperature legend/hotspot marker and a cursor temperature read-out.
+  The mesh is derived from solver cell temperatures, not a decorative gradient.
+- Distance measurement is a geometric 2D tool and is not an electrical
+  parameter.
+
+### 3D
+
+The 3D view is a real wgpu render.
+
+1. `scene.rs` expands the shared 2D geometry into triangles with normals and
+   linear PBR-lite materials.
+2. `View3D` computes a perspective orbit camera. It uses glam's right-handed
+   camera helpers with the DirectX/WebGPU projection convention (NDC Z 0..1,
+   Y-up).
+3. An `egui_wgpu::CallbackTrait` implementation prepares an offscreen target:
+   - RGBA8 sRGB colour (MSAA x4 when supported, otherwise x1),
+   - resolved single-sample colour texture,
+   - Depth32Float depth attachment.
+4. A background shader paints a subtle studio gradient; a lit scene pipeline
+   draws the board with depth testing and two-sided normal handling.
+5. A display pipeline draws the resolved texture as a fullscreen quad within
+   egui's render pass and viewport. Egui remains responsible for the window and
+   UI.
+6. Selection boxes, component labels, warnings, help text and the axis gizmo
+   are egui overlays projected with the same camera.
+
+The scene contains:
+
+- extruded board with side walls and real cutouts,
+- top/bottom or exploded copper zones, tracks, pads and vias,
+- optional per-cell thermal overlay quads, rendered above the board surface
+  with unlit material colour,
+- silkscreen lines/fills,
+- package envelopes for footprints (from `F.Fab`/`B.Fab` bounds when present,
+  otherwise the footprint bounds) with heights estimated from package type,
+- non-plated holes.
+
+The 3D camera uses smooth goal/current interpolation. Drag orbits, Shift-drag
+or secondary/middle drag pans, scroll zooms, double-click/`Fit` refits.
+
+### Why offscreen instead of drawing directly in egui's pass
+
+Egui's main render pass does not provide a depth attachment for our 3D scene.
+Drawing directly there would make depth ordering and MSAA impossible without
+changing egui internals. The offscreen target keeps the renderer independent
+and permits future result volumes/meshes to reuse the same path.
+
+## 5. Background work, cancellation and errors
+
+- File parsing runs on a `std::thread` and returns via an `mpsc` channel.
+  Egui context repaint requests wake the UI.
+- A new import replaces the previous receiver; stale work cannot overwrite the
+  current document.
+- The sidebar/inspector/canvas all run on the UI thread and only read immutable
+  board geometry. Scene rebuild is CPU work but currently runs in `update` when
+  needed; for the tested 60-footprint board it is fast enough. Large-board
+  off-thread scene building is a future optimisation.
+- Status/loading/error states are explicit. Errors when a previous document is
+  open become non-destructive toasts; a failed import with no document gets the
+  full error page.
+- Screenshot mode drives 40 frames after load before invoking egui's viewport
+  screenshot callback, saves RGBA8 PNG with the `image` crate and closes the
+  window. It is a QA hook, not an analysis feature.
+
+There is no async runtime or network client in the core path.
+
+## 6. Validation and provenance
+
+`audit_board` checks structural facts:
+
+- missing/invalid thickness,
+- no copper layers / single-layer warning,
+- missing stackup,
+- missing or open/fallback outline,
+- duplicate or missing references,
+- empty component values,
+- degenerate tracks and implausible vias,
+- custom-pad approximation notice,
+- pads without nets,
+- 3D model coverage,
+- explicit "not electrical DRC" scope.
+
+Import adds:
+
+- skipped track/pad counts,
+- unresolved net codes,
+- unfilled copper zones,
+- footprint-embedded zone skips,
+- copper-graphic connectivity limitations,
+- project/schematic/BOM availability and malformed project metadata.
+
+Findings carry severity, a stable code/title, detail and an `ItemRef` for
+selection. The inspector and board overview distinguish:
+
+- **KICAD FILE** values,
+- **GEOMETRY**-derived lengths/extents,
+- **VISUAL ESTIMATE** package envelopes,
+- computed analysis results kept in the Analyze workspace with their model
+  labels and limits rather than being presented as file/geometry facts.
+
+The first analysis slice keeps its computed thermal/SI results separate from
+file and geometry facts and shows model assumptions/warnings. A general
+persisted provenance record for model/solver identity, model version, inputs
+and user assumptions is still future work.
+
+## 7. Extension points (current)
+
+- Add a layer colour in `theme::layer_color`.
+- Add a supported board/graphics node in `cs-kicad::importer` and expose it in
+  `cs-core`; add validation findings for unsupported cases.
+- Add a scene primitive in `scene.rs` (the `MeshBuilder` has oriented triangles,
+  quads, discs, annuli, ribbons and boxes).
+- Add or extend an analysis model in `cs-analysis` with readiness, result,
+  warning/assumption types and analytic tests, then expose only its engine
+  outputs through `cs-app`/Analysis UI.
+- Add an inspector case and `ItemRef` variant.
+- Add palette/font/theme changes in `theme.rs`; UI primitives in widgets.
+- Add a CLI display/selection option in `main.rs` + `LaunchOptions`.
+
+Keep `cs-core` free of UI concerns. Keep solver-specific I/O in separate
+adapters. Do not put solver file formats in `Document` or the inspectors.
+
+## 8. Planned modules and interfaces
+
+The 20 product modules are mapped to crates as follows. Four workspace crates
+exist today: `cs-core`, `cs-kicad`, `cs-analysis` and `cs-app`.
+
+| Product module | Planned crate/module | State |
+|---|---|---|
+| Application shell | `cs-app` | present |
+| UI/workspace manager | `cs-app` | present, basic layouts |
+| KiCad importer | `cs-kicad` | present (board geometry; not schematic yet) |
+| PCB geometry engine | `cs-core` + `cs-app::polygon` | present, incremental |
+| Component intelligence | `cs-components` planned | Phase 2 |
+| Datasheet retrieval | `cs-components` adapters planned | Phase 2 |
+| Operating conditions | `cs-analysis` + future profiles | partial (thermal settings, SI termination; no saved profile) |
+| Electrical analysis | `cs-analysis` | partial (ideal lossless transmission line only) |
+| Thermal analysis | `cs-analysis` (board plane); full 3D adapter future | partial (steady-state 2D board plane) |
+| Current/return path | `cs-current` planned | Phase 4 |
+| Parasitic extraction | `cs-parasitics` planned | Phase 5 |
+| Electromagnetic analysis | `cs-em` planned | Phase 6 |
+| Simulation orchestration | `cs-analysis` present, generic engine interface planned | partial (direct thermal/SI calls) |
+| 2D renderer | `cs-app::view2d` | present |
+| 3D renderer | `cs-app::view3d` + `renderer3d` + `scene` | present |
+| Result processing | `cs-analysis` types + `cs-app` views; `cs-results` future | partial (in-memory thermal/SI only) |
+| Report generation | `cs-report` planned | Phase 7 |
+| Local project DB | `cs-store` planned | Phase 2/3 |
+| Optional AI | `cs-ai` optional planned | Phase 8 |
+| Plugin/extension manager | `cs-plugins`/host API planned | Phase 8 |
+
+The first slice uses direct typed APIs (`ThermalSettings`/`ThermalResult`,
+`SignalLine`/`StepResponse`) rather than a generic engine trait. The broader
+contract below remains the target for higher-fidelity/external engines,
+persistence and reporting:
+
+- `OperatingProfile` — reusable user input (voltages, load, frequency, ambient,
+  cooling, duty/transient conditions) with units and provenance.
+- `AnalysisRequest` — capability kind + selected nets/components + operating
+  profile + solver settings.
+- `AnalysisReadiness` — applicable / unavailable / needs-input, with explicit
+  reasons (missing geometry, material, model, operating condition or solver).
+- `SimulationEngine` trait — stable identity/version, `assess`, `prepare`,
+  `run` with progress/cancellation channel, `collect`, normalized output.
+- `RunContext` — temporary workspace, log sink, progress, cancellation flag,
+  recorded environment and solver version.
+- Normalized result maps: spatial fields keyed to board/copper geometry,
+  per-item scalar results, hotspots, assumptions/limitations and provenance.
+- Output cache keyed by project hash + inputs + solver version + configuration.
+
+Adapters must not claim a result is valid beyond its model. See
+[SIMULATION_ENGINES.md](SIMULATION_ENGINES.md).
+
+## 9. Current architectural risks / refactors to consider
+
+1. **`Document` mixes project data and UI state.** For solver jobs and saved
+   project files, split into `ProjectData` (serialisable) and `WorkspaceState`
+   (views, selection) with a migration path. Do this before project-file
+   persistence rather than after.
+2. **`Board` is immutable after import** except derived summaries. Future live
+   edits/revisions need an explicit revision model and scene/result invalidation.
+3. **3D scene rebuild is synchronous.** Move large-board mesh generation to a
+   worker with versioned results.
+4. **Custom pads/STEP models require a real geometry kernel or a carefully
+   scoped tessellator.** Never use the envelope for solver geometry.
+5. **Solver licensing is unresolved.** GPL/AGPL tools should be optional
+   external adapters unless the product license and distribution model are
+   changed deliberately. The future plugin API must not accidentally link
+   incompatible code.
+6. **Project-file format compatibility needs regression fixtures** from real
+   KiCad 6–10 installations, not only the two synthetic fixtures.
+7. **No CI yet.** Add formatting, tests, and Linux packaging checks before
+   expanding the feature surface.
+8. **First-order analysis models can be over-read.** The board-plane thermal
+   and lossless-microstrip results are intentionally narrow; keep their labels,
+   assumptions and limits attached to every view and validate before extending
+   them.
+
+## 10. Related documents
+
+- [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)
+- [TECH_STACK.md](TECH_STACK.md)
+- [SIMULATION_ENGINES.md](SIMULATION_ENGINES.md)
+- [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)
+- [docs/VALIDATION.md](docs/VALIDATION.md)

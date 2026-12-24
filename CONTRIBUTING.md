@@ -1,0 +1,175 @@
+# Contributing to Navilect CircuitScope
+
+## Getting set up
+
+1. Install Rust stable 1.95 or newer (edition 2024).
+2. Install Fedora build/runtime packages (see [DEPENDENCIES.md](DEPENDENCIES.md)).
+3. Confirm the workspace builds:
+
+```bash
+cargo check --workspace
+cargo test --workspace
+cargo clippy --workspace --all-targets
+cargo fmt --all -- --check
+```
+
+4. Launch against a KiCad project:
+
+```bash
+cargo run --release -- /path/to/project.kicad_pro
+cargo run --release -- /path/to/board.kicad_pcb --view 3d --scene stack
+```
+
+Read [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md), [ARCHITECTURE.md](ARCHITECTURE.md)
+and the relevant ADRs in [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) before
+changing architecture or adding a dependency.
+
+## Ground rules
+
+- Never fabricate engineering values, solver results, temperatures, currents,
+  field data, parasitic values or accuracy claims.
+- No AI or network dependency for core import/viewing/validation. AI may only be
+  an optional future explanation layer over real data.
+- Keep `cs-core` UI-independent. Keep solver-specific I/O outside `cs-core` and
+  out of the `Document` model.
+- Preserve provenance categories (file value, computed geometry, visual
+  estimate, solver input/output, measured, user assumption).
+- Import the actual geometry. Do not draw invented traces/copper.
+- Unknown or approximated constructs must produce a visible finding/diagnostic.
+- Do not copy code from KiCad, GPL/AGPL solvers or other incompatible projects.
+- Do not commit user boards, datasheets, proprietary screenshots or fetched
+  third-party assets without the right to redistribute them.
+
+## Repository conventions
+
+```text
+crates/cs-core    domain model, geometry, validation (no UI)
+crates/cs-kicad   parser, importer, project resolution
+crates/cs-analysis first-order thermal/signal engines and validation (no UI)
+crates/cs-app     application, renderers, UI; binary `circuitscope`
+fixtures/         deterministic synthetic test boards
+docs/             research, validation, images
+packaging/        desktop entry
+scripts/          developer/install helpers
+```
+
+- Model units remain millimetres. Board coordinates are Y-down. Convert to the
+  3D frame only in 3D rendering/picking.
+- Use `LayerView`/`Document` state for visibility; do not bake user visibility
+  into the importer.
+- Keep CLI automation options thin wrappers around the same operations as the
+  UI.
+- Add a clear public API/type rather than reaching across crate boundaries.
+
+## Changing the importer
+
+1. Add/extend a fixture under `fixtures/` that reproduces the construct.
+2. Implement parsing in `cs-kicad`, map it to a `cs-core` type, and preserve
+   values with units.
+3. Update validation findings for approximations/unsupported cases.
+4. Add unit tests for the S-expression behavior and an integration test for the
+   imported board.
+5. Check 2D and 3D visuals if the geometry is rendered.
+6. Run the opt-in external-board regression check:
+
+```bash
+CIRCUITSCOPE_REFERENCE_PCB=/path/to/board.kicad_pcb \
+  cargo test -p circuitscope-kicad --test import_boards \
+  imports_optional_real_board -- --nocapture
+```
+
+Do not make the test suite depend on files outside this repository by default.
+External boards are opt-in.
+
+## Changing rendering/UI
+
+- The 3D viewport must remain depth-tested with its own offscreen target/MSAA.
+- Keep 2D and 3D selection semantics aligned; an item selected in one view is
+  the same logical `ItemRef` in the other.
+- Add visual QA screenshots for new states. Use synthetic fixtures or rights-
+  cleared boards for public documentation. `screenshots/` is git-ignored.
+- Check both top and bottom 2D views and 4-layer boards when changing copper
+  ordering/visibility.
+- Labels, warnings and inspector text must not overstate approximations.
+- Follow the existing dark theme and restrained accent usage.
+
+Useful QA command:
+
+```bash
+cargo run --release -- board.kicad_pcb --view 3d --scene stack \
+  --screenshot artifacts/stack.png --width 1440 --height 900
+```
+
+## Solver/engine and analysis contributions
+
+A solver adapter or a first-party analysis model is incomplete unless:
+
+- it provides explicit typed readiness, inputs, result and error types; an
+  external adapter uses the planned normalized engine contract once that exists,
+- it records model/solver identity/version and environment where applicable,
+- it records every input, material, boundary/operating condition and assumption,
+- an external job supports progress/cancellation and logs,
+- readiness reasons are specific (missing geometry/condition/model/solver),
+- it includes analytical validation cases and documented tolerances,
+- it makes no claim beyond the physics/model it solves,
+- it blocks or clearly flags geometry outside the model's validity range,
+- its license and redistribution status are reviewed before bundling.
+
+GPL/AGPL tools must remain external optional dependencies unless a deliberate
+product-license decision says otherwise. Do not link or vendor them by default.
+
+## Tests and quality
+
+Required before proposing a change:
+
+```bash
+cargo fmt --all -- --check
+cargo check --workspace
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Also verify the application manually with a real KiCad board when the change
+affects import, rendering or interaction. Capture/compare screenshots.
+
+Test expectations:
+
+- New behavior gets a deterministic test, or a documented reason why it cannot
+  be tested automatically.
+- Tests must not depend on the user’s workspace layout, network access or
+  installed KiCad/solvers by default.
+- External-tool integration tests are opt-in and print what they exercised.
+
+## Documentation
+
+When behavior changes, update the relevant files:
+
+- [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) — status, constraints, next steps
+- [ARCHITECTURE.md](ARCHITECTURE.md) — modules/data flow/interfaces
+- [ROADMAP.md](ROADMAP.md) — phase status/exit criteria
+- [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) — verified done/not done/known
+  issues
+- [TECH_STACK.md](TECH_STACK.md) / [DEPENDENCIES.md](DEPENDENCIES.md) — new
+  crates, versions, licenses, system prerequisites
+- [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) — significant architecture choices
+- [SIMULATION_ENGINES.md](SIMULATION_ENGINES.md) — solver candidates and
+  validation state
+
+## Commit/PR expectations
+
+- Keep commits focused; separate importer, renderer, UI and docs work where
+  practical.
+- Describe user-visible behavior and verification (tests and screenshots).
+- State which analysis models were exercised, what inputs were used and whether
+  any data is synthetic; do not imply full-physics or sign-off validation.
+- Call out license/redistribution implications of new dependencies/assets.
+- Update context docs in the same change as architecture/status changes.
+
+## Open product questions
+
+- Application license selection (currently `UNLICENSED`).
+- STEP/VRML component-model strategy.
+- How far first-party thermal/SI models should go before adding external
+  full-physics solvers, and which solvers can be bundled versus only detected at
+  runtime.
+- Project file format and migration versioning.

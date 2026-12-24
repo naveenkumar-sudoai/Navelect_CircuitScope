@@ -1,0 +1,25 @@
+[package]
+name = "circuitscope"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Navilect CircuitScope — KiCad PCB inspection, 2D/3D visualization and first-order analysis workspace"
+
+[[bin]]
+name = "circuitscope"
+path = "src/main.rs"
+
+[dependencies]
+bytemuck.workspace = true
+circuitscope-analysis = { path = "../cs-analysis" }
+circuitscope-core = { path = "../cs-core" }
+circuitscope-kicad = { path = "../cs-kicad" }
+earcutr.workspace = true
+eframe.workspace = true
+env_logger.workspace = true
+glam.workspace = true
+image.workspace = true
+log.workspace = true
+rfd.workspace = true

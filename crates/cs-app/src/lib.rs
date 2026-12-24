@@ -1,0 +1,25 @@
+//! Navilect CircuitScope application library.
+//!
+//! The binary in `main.rs` is intentionally thin. All workspace logic lives in
+//! testable modules so the application remains extensible and headless tests
+//! can exercise the same geometry and state code used by the desktop shell.
+
+pub mod analysis;
+pub mod app;
+pub mod chrome;
+pub mod document;
+pub mod inspector;
+pub mod polygon;
+pub mod renderer3d;
+pub mod scene;
+pub mod shapes;
+pub mod sidebar;
+pub mod signal_ui;
+pub mod theme;
+pub mod view2d;
+pub mod view3d;
+pub mod widgets;
+pub mod workspace;
+
+pub use app::{CircuitScopeApp, LaunchOptions};
+pub use workspace::{LeftTab, ViewMode};

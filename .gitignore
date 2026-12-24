@@ -1,0 +1,11 @@
+/target/
+/.cargo-home/
+/.tmp/
+/.idea/
+/.vscode/
+*.swp
+*.log
+
+# Generated app data
+/screenshots/
+/artifacts/

@@ -1,0 +1,329 @@
+# Design Decisions
+
+> Architecture decision records for the 0.1.0 foundation. Status values:
+> Accepted / Accepted (revisit) / Open.
+
+## ADR-0001 — Native Rust with egui/eframe and a custom wgpu renderer
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** CircuitScope needs a professional dense workbench, a high-quality
+2D engineering canvas, a real 3D board viewport, and future solver-result
+meshes/volumes. Candidates included egui, iced, Slint, Bevy, Tauri and
+VTK/ParaView.
+
+**Decision:** Use `eframe`/`egui` 0.38 for the workbench and a custom `wgpu`
+offscreen renderer for 3D. Do not use a webview or embed VTK for 0.1.0.
+
+**Reasons:** permissive licence, direct Rust/native integration, immediate-mode
+panels, custom painter for overlays, custom GPU depth/MSAA, a single rendering
+stack for future field meshes. Tauri adds a webview/JS boundary; iced/Slint
+make custom 3D integration less direct; Bevy is heavier than a CAD UI needs;
+VTK is a large C++ dependency for the current scope.
+
+**Consequences:** We must manage egui API churn and build our own panel
+chrome/selection overlays; visual verification via screenshots is required.
+
+## ADR-0002 — Direct S-expression importer, no running KiCad
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** KiCad offers an IPC API (KiCad 9+), Python SWIG (`pcbnew`) and
+`kicad-cli`. KiCad 9/10 IPC requires a running GUI; headless IPC is a KiCad 11
+feature. Requiring KiCad would exclude users who only want to analyse a board.
+
+**Decision:** Read `.kicad_pcb` (and resolve `.kicad_pro`/folder/schematic/BOM
+paths) directly with a general S-expression parser. Use KiCad documentation and
+real files for compatibility tests. Do not embed/copy KiCad code. Consider
+`kicad-cli` only as an optional later helper for exports.
+
+**Consequences:** We own parser compatibility as KiCad evolves. Unknown
+constructs must be reported. We can run headless and offline. KiCad-generated
+schematic/BOM semantic import still has to be built in Phase 2.
+
+## ADR-0003 — Own domain model; do not bind to young ECAD crates yet
+
+**Status:** Accepted (revisit)  
+**Date:** 2026-12-24
+
+**Context:** New Rust crates such as `kicad-tools-rust`/`ecad-model`/
+`pcb-scene3d` and `kiutils-rs` appeared in late 2026. They may overlap with our
+importer/rendering needs but have little adoption and offer no long-term
+compatibility guarantee.
+
+**Decision:** Keep `cs-core` as our stable, tested physical model and build the
+importer ourselves. Evaluate those crates later for specific pieces (e.g. STEP
+loading) if they mature and their licenses fit.
+
+**Consequences:** More implementation work now, but no third-party ABI lock-in
+and full control of validation/provenance.
+
+## ADR-0004 — KiCad Y-down board coordinates; 3D conversion at render boundary
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** KiCad files use millimetres, X right, Y down. 3D engines normally
+use Y-up/Z-up. Footprint rotations and back-side placement are easy to get
+wrong when converting during import.
+
+**Decision:** Keep board model coordinates in KiCad convention. Implement the
+KiCad rotation matrix explicitly. Convert to the 3D frame `(x, -y, z_centered)`
+only when building meshes, cameras and picking rays. Use `f64` in model
+geometry and `f32` at the GPU boundary.
+
+**Consequences:** Imported values are directly comparable with KiCad files.
+2D rendering uses coordinates directly; 3D code must consistently flip Y.
+We retain a specific regression test and optional real-board connectivity
+check for footprint placement.
+
+## ADR-0005 — Back-side footprint local geometry is not mirrored a second time
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** Documentation and snippets conflict on whether to apply an
+additional mirror for bottom footprints. A wrong mirror makes every bottom
+pad miss its copper.
+
+**Decision:** Rotate/translate stored child coordinates with the footprint
+frame, no extra mirror. Validate against pad-to-same-net-track/via proximity
+on real boards (SGP40, sneaky_assistant, Chill_vandu).
+
+**Consequences:** Bottom footprints, including connectors and SMD passives,
+line up with tracks in 2D/3D. If a future KiCad format store children in a
+different frame, add a version-aware transform with tests rather than a global
+mirror.
+
+## ADR-0006 — Copper pours are legibility-tinted; layer stack shows full colour
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** Ground/power pours cover most of a real board. Drawing them at
+full copper saturation hides traces, pads and silkscreen and makes the board a
+solid orange sheet.
+
+**Decision:** Mix pours with the substrate at moderate opacity in 2D and
+darken/tint them in the assembled 3D view. In exploded stack mode, show copper
+at its full layer colour so each layer remains distinguishable. Derive this
+from imported geometry; do not draw fake traces/copper.
+
+**Consequences:** Views are readable and still geometrically truthful. The
+substrate/tint is a deliberate visual style, not a manufactured solder-mask
+simulation; document it in the UI/docs.
+
+## ADR-0007 — 3D offscreen rendering instead of drawing into egui's pass
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** egui's main render pass has no depth buffer, so direct 3D draws
+cannot robustly occlude or anti-alias complex boards.
+
+**Decision:** Use an `egui_wgpu::CallbackTrait`. In `prepare`, create/retain an
+offscreen RGBA8 sRGB + Depth32Float target (MSAA x4 when supported) and render
+the board. Resolve and composite it in `paint` with a minimal fullscreen
+pipeline. Camera fitting and overlay projection use the same camera.
+
+**Consequences:** Proper depth/MSAA; renderer is reusable for future solver
+geometry. Requires target resize/texture recreation and careful wgpu validation
+(depth format must match shared passes).
+
+## ADR-0008 — Honest package envelopes until STEP/VRML is implemented
+
+**Status:** Accepted (temporary)  
+**Date:** 2026-12-24
+
+**Context:** Many components reference `.step`/`.wrl` models. STEP tessellation
+is a major geometry subsystem; using a fake precise-looking model or silently
+ignoring models is misleading.
+
+**Decision:** For 0.1.0, render clearly-marked package envelopes from
+`F.Fab`/`B.Fab` bounds (or footprint bounds) with heights estimated from
+package type. Show model paths and an explicit "not tessellated" notice in the
+inspector and board overview. Do not use envelope size/height as solver or
+datasheet input.
+
+**Consequences:** Good navigation visuals, no false mechanical/thermal
+accuracy. The next owner must replace this with real model tessellation or an
+explicitly narrow model-format support statement.
+
+## ADR-0009 — Structural findings are not electrical DRC
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** Users may expect a PCB tool to declare clearance/DRC correctness.
+A partial geometry check is not sign-off.
+
+**Decision:** Validate only unambiguous structural facts at import; mark
+findings with severity and item handles; add an explicit info finding saying
+the checks are not KiCad DRC/electrical sign-off. Importer gaps (custom pads,
+missing fills, unresolved nets) are surfaced, not hidden.
+
+**Consequences:** Some bad electrical designs can look structurally clean;
+that is clearly labelled. Future DRC integration must be a separate
+KiCad/solver-backed phase with its own provenance.
+
+## ADR-0010 — GPL/AGPL solvers must remain external optional adapters
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** Strong candidates include GPL/AGPL tools (KiTherm/Gmsh/SPARTA,
+KiPI, openEMS). The application license is not selected. Linking/copying these
+would impose obligations the product owner has not agreed to. Some tools also
+pull non-open-source meshers (e.g. KiPI's Triangle).
+
+**Decision:** Do not copy their code. Design adapters around installed external
+processes, with no default bundling. Record tool/version/licenses in run
+metadata. Legal review is required before distribution. Prefer permissive
+implementations where feasible, but do not compromise validation.
+
+**Consequences:** Solver installation becomes a user/system dependency for
+optional analyses. We must implement robust detection/readiness/error messages
+and cannot promise “batteries included” solver binaries yet.
+
+## ADR-0011 — AI is optional and never in the numerical path
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** The product must work without API keys, subscriptions or internet.
+LLMs can summarise/explain but must not calculate or invent engineering data.
+
+**Decision:** No AI dependency in 0.1.0. Future AI features must reference
+stored analysis data with citations and only explain/suggest; they cannot
+produce solver values or hide assumptions. The UI must remain functional if no
+provider is configured.
+
+**Consequences:** Engineering trust and offline operation remain. Future AI
+integration must be a separate optional module/provider with explicit
+provenance.
+
+## ADR-0012 — Bundle OFL fonts and generate application icon locally
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** A premium UI needs consistent typography across platforms, and
+font licensing must be explicit.
+
+**Decision:** Bundle Inter and JetBrains Mono under SIL OFL 1.1 with license
+texts. Use procedural branding/logo and a locally generated icon; no
+third-party visual assets without attribution.
+
+**Consequences:** Reproducible UI type; slightly larger binary; must retain
+OFL notices.
+
+## ADR-0013 — Automation/QA flags are part of the CLI
+
+**Status:** Accepted (revisit)  
+**Date:** 2026-12-24
+
+**Context:** Visual verification and reproducible view links need a way to
+start with a specific side, scene, camera preset or selected item without
+simulating GUI clicks.
+
+**Decision:** Support `--side`, `--scene`, `--preset`, `--select` and
+`--screenshot` along with `--view`. Selection spec syntax is documented in
+`--help`.
+
+**Consequences:** Useful for QA, scripts and deep links. These flags expand the
+CLI surface and must be kept compatible; keep them thin wrappers over the same
+Document operations as the UI.
+
+## ADR-0014 — In-house steady-state board-plane thermal solver for the first analysis slice
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** The long-term thermal candidate is KiTherm (GPL/AGPL external
+process), but the product needs an immediate, offline, license-safe estimate
+and a way to validate the board geometry/stackup, readiness and overlay
+workflow. A full 3D CFD/radiation/package model is not feasible in the first
+analysis slice.
+
+**Decision:** Implement a first-party 2D finite-volume solver in
+`cs-analysis`: steady-state conduction in the board plane, top/bottom
+convection, cell copper coverage from imported copper/stackup data, heat
+sources distributed by component/footprint bounds, sparse PCG solving and
+typed readiness/errors/results. Expose the result only through the
+UI-independent engine APIs and the Analyze workspace. Keep KiTherm (or an
+equivalent external full-3D solver) as a future optional adapter.
+
+**Consequences:** Immediate offline analysis with no new external dependency
+or licensing constraint; analytical balance tests and a real-board check are
+possible. The model does not report junction/package/case temperatures,
+radiation, airflow, vertical via conduction or transient heating. It is a
+board-plane estimate and must stay labeled as such; extending it requires new
+validation, not just UI changes.
+
+## ADR-0015 — First-order outer-layer microstrip and lossless-line signal integrity
+
+**Status:** Accepted  
+**Date:** 2026-12-24
+
+**Context:** Full-wave/coupled extraction is a later solver problem, but users
+need immediate feedback on trace impedance, delay and gross reflections from
+real stackup/routing data. A lossless line is enough to demonstrate and
+validate reflection behavior; it is not an eye/crosstalk tool.
+
+**Decision:** Implement selected-net outer-layer microstrip extraction using
+the nearest inward copper reference, stackup dielectric thickness/permittivity
+and classic zero-thickness Hammerstad–Jensen design approximations. Check
+reference plane coverage; block coverage below 50 % and warn for partial
+coverage. Simulate an ideal lossless step response with user source/load
+impedances and rise time, including reflection coefficients and sampled
+source/load waveforms; render it with a scrubbable/animated analysis panel.
+Reject inner-layer stripline explicitly for now.
+
+**Consequences:** Fast, offline, inspectable results with no external solver;
+geometry is tied to imported copper and stackup, and limitations are visible.
+Results ignore conductor thickness, solder mask, coplanar coupling,
+dispersion, conductor/dielectric loss, branch/stub topology, crosstalk and
+full-wave effects. Partial reference coverage produces a first-order estimate
+with a warning, not a validated interconnect model. Future lossy/stripline/
+full-wave work must keep the explicit-model boundaries and add independent
+validation.
+
+## Open decisions
+
+1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose
+   before public distribution.
+2. **STEP/VRML strategy** — implement a native subset, integrate an external
+   OpenCascade/assimp-style tool, or support only exported meshes? This must be
+   decided before claiming “full 3D models”.
+3. **Full-3D thermal solver distribution** — after the in-house 2D board-plane
+   slice, choose between an external optional KiTherm adapter, accepting GPL
+   obligations, or funding/building an alternative.
+4. **Current-density solver** — own Rust/FEM implementation vs external
+   open-source FEM and which mesh license.
+5. **Signal-integrity depth** — how far to extend the own microstrip model
+   (stripline/loss/coupling) before switching to a field solver.
+6. **Project format** — JSON/zip format for saved analyses; how to store
+   geometry caches, solver/model versions and result provenance.
+7. **Windows/macOS packaging** — MSIX/NSIS and `.app`/notarisation choices.
+
+## Rejected approaches
+
+- **Single monolithic app file**: rejected; workspace/crates enforce
+  separation.
+- **Regex-based KiCad parsing**: rejected; fails on nested/unknown syntax and
+  gives poor diagnostics.
+- **Rendering 3D in egui's 2D painter**: rejected for depth/MSAA and future
+  extensibility.
+- **Generating heatmaps from fake data or guessed formulas**: rejected outright.
+- **Presenting a board-plane thermal result as junction/case temperature or
+  CFD**: rejected; package, radiation, airflow and 3D physics remain separate
+  future work.
+- **Presenting a lossless-microstrip step response as eye/crosstalk or
+  full-wave extraction**: rejected; loss, coupling, dispersion and full-wave
+  engines need their own models and validation.
+- **Requiring KiCad/KiTherm to merely open a board**: rejected; import/viewing
+  must stay offline and self-contained.
+- **Bundling solvers/GPL binaries by default**: rejected pending a deliberate
+  licensing decision.

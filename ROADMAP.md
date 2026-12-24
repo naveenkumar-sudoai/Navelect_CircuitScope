@@ -1,0 +1,234 @@
+# Roadmap
+
+Status legend: **Done**, **Partial**, **Planned**.
+
+The roadmap deliberately keeps visualisation and numerical analysis as separate
+milestones. Every analysis phase has an accuracy/validation exit criterion
+before it is exposed as a general feature.
+
+## Phase 0 — Research and architecture
+
+**Status: Done (2026-12-24)**
+
+- Researched KiCad board format, IPC/CLI options and recent Rust crates.
+- Compared egui/eframe, iced, Slint, Bevy, Tauri and VTK/ParaView for this
+  product’s native 2D/3D workbench.
+- Researched KiTherm, KiThermal, KiPI, Elmer, Gmsh, FastHenry2, FasterCap,
+  openEMS, Palace and kicad-em-fdtd, including license and validation evidence.
+- Selected a native egui + custom wgpu path and direct S-expression import.
+- Defined the core data model, rendering boundary, solver adapter boundary and
+  validation/provenance rules.
+- Wrote [docs/research/PHASE_0_FEASIBILITY.md](docs/research/PHASE_0_FEASIBILITY.md).
+
+Exit criterion met: an actionable architecture, explicit trade-offs, known
+license constraints and a realistic implementation sequence.
+
+## Phase 1 — Application foundation
+
+**Status: Initial vertical slice Done; remaining polish Partial**
+
+Delivered:
+
+- Rust workspace and modular crates.
+- Dark, branded native workbench with project loading, error/loading states and
+  drag/drop.
+- KiCad project resolution and board import (layers, stackup, outline/cutouts,
+  footprints, pads, tracks/arcs, vias, zones/fills, graphics, 3D model refs,
+  properties/net names).
+- Structural audit with selectable findings.
+- 2D renderer with layer control, net highlight, measurement, labels,
+  hit-testing and selection.
+- wgpu 3D renderer with depth/MSAA, camera controls, picking, selection
+  overlays, net highlight, assembled and exploded layer-stack modes.
+- Component, pad, track, via, net and layer inspectors with provenance.
+- Synthetic importer fixtures, unit tests and external real-board regression
+  checks; screenshot QA mode; welcome/error/empty states.
+
+Remaining for a full Phase 1 close-out:
+
+- STEP/VRML (or a documented subset) component model loading in 3D.
+- Reusable project sessions/recent files, packaging scripts/desktop entry
+  (desktop entry and local install script are provided; release packaging and
+  CI are not yet).
+- Consume `.kicad_pro` net classes, design settings and text variables.
+- Larger-board scene-build off-thread and broader format-regression fixtures.
+- Windows/macOS verification.
+
+## Phase 2 — Component intelligence
+
+**Status: Planned**
+
+- Read `.kicad_sch` relationships and BOM CSV/TSV/XLSX data.
+- Provider-adapter interface for LCSC/JLCPCB, manufacturer sites, local
+  datasheet/model libraries and user files.
+- Exact-part lookup first (MPN/LCSC), confidence/confirmation workflow when
+  ambiguous.
+- Local reusable component database with cache, source URLs, timestamps and
+  per-parameter provenance.
+- Datasheet/characteristic extraction candidates; no silently invented values.
+- Missing-information panel that asks only for what an analysis needs.
+- SPICE model association and file metadata (not electrical simulation yet).
+- Offline reuse of previously fetched data.
+
+Exit criteria:
+
+- A board’s parts are identified from BOM/board metadata with source and
+  confidence visible.
+- Offline reopen of the cache works.
+- Conflicting values are visible and manually confirmable.
+- Tests cover exact-match, alias, conflict and unknown-part paths.
+
+## Phase 3 — Thermal analysis and electrical losses
+
+**Status: Partial — first in-house board-plane thermal slice implemented**
+
+Implemented in this slice:
+
+- own steady-state 2D board-plane finite-volume solver with top/bottom
+  convection, stackup copper coverage and component/footprint heat sources;
+- readiness/blocker checks, grid controls, selected-part power entry and a
+  complete heat-source list;
+- 2D/3D thermal overlays, hotspot, numeric summary, warnings and assumptions;
+- CLI thermal options, deterministic solver tests and real-board checks.
+
+Still to do:
+
+- Operating-condition profiles and topology confirmation (buck, boost,
+  buck-boost, 4-switch, flyback, etc.).
+- Loss models: MOSFET conduction/switching, diode, inductor copper/core,
+  capacitor ESR, connector/copper losses where inputs allow. Every value must
+  have formula/provenance.
+- Solver orchestration: readiness assessment, geometry/materials preparation,
+  external solver process, progress/cancel, logs and reproducible runs.
+- Preferred thermal spike: KiTherm as an external GPL process adapter (or an
+  explicitly separated equivalent if distribution/licence requires it). Record
+  solver version, stackup, materials, boundary conditions and assumptions.
+- Map temperatures to components/copper in 3D and 2D; distinguish junction,
+  case/package and board surface temperatures.
+- Thermal inspector, limits/warnings, hotspots, reports.
+- Validation against analytical cases, published cases and measurements; do
+  not expose a generic “accurate” claim.
+
+Exit criteria:
+
+- A reproducible thermal run from UI to normalized result for a reference
+  board.
+- Cancellation/error/retry paths work.
+- Analytical and reference-case tests pass within documented tolerances.
+- Every displayed thermal value traces to solver, input, assumptions or user
+  confirmation.
+
+## Phase 3b — Signal integrity (first-order)
+
+**Status: Partial — first vertical slice implemented**
+
+Implemented:
+
+- selected-net outer-layer microstrip extraction with stackup dielectric
+  thickness/permittivity and nearest inward reference-plane coverage checks;
+- zero-thickness microstrip `Z0`, effective permittivity, delay and explicit
+  unsupported-geometry errors;
+- ideal lossless transmission-line step response with source/load impedance,
+  reflection coefficients and finite-rise-time edges;
+- interactive waveform, instantaneous line-voltage strip, scrubbable playhead
+  and numeric reflection/steady/peak results;
+- CLI and app-wiring tests, analytic reflection cases, a published microstrip
+  regression example and partial-reference warning tests.
+
+Still to do:
+
+- inner-layer stripline and mixed stackup handling beyond the current
+  nearest-plane microstrip model;
+- coplanar coupling, conductor thickness, solder mask, dispersion, conductor/
+  dielectric loss, branch/stub topology and frequency-domain S-parameters;
+- crosstalk, eye diagrams and any full-wave/EM cross-check;
+- device/circuit-derived source/load/rise-time inputs instead of illustrative
+  defaults.
+
+## Phase 4 — Current distribution and return paths
+
+**Status: Planned**
+
+- Current boundary conditions from operating profile/circuit simulation;
+  explicit user assumptions when unavailable.
+- DC/AC current-density solver adapter(s), copper plane/trace/via modelling,
+  voltage-drop extraction where inputs support it.
+- Animated flow only from calculated current-density/field results, never
+  guessed particles.
+- Net selection does not invent operating current.
+- Hotspot/bottleneck/loop inspection and return-path visualization.
+- Validation against resistor-network/analytical cases and a reference board.
+
+## Phase 5 — Parasitic extraction
+
+**Status: Planned**
+
+- Conductor-solid extraction from pads/tracks/planes/vias with controlled
+  meshing and port definitions.
+- FastHenry2 adapter for loop/trace inductance and resistance; FasterCap
+  adapter for capacitance.
+- Geometry mapping back to board locations; revision comparison.
+- License/distribution review for external binaries; adapters remain isolated.
+- Validation against analytical stripline/microstrip/loop geometries.
+
+## Phase 6 — Electromagnetic and switching analysis
+
+**Status: Planned**
+
+- Solver evaluation for full-field/switching studies; openEMS and Palace are
+  candidates, kicad-em-fdtd is a watch item (currently a prototype with
+  limited platform/validation evidence).
+- Frequency-domain sweeps only where the selected solver supports them.
+- Field overlays around the actual board; coupling/affected-region views.
+- Clearly label DC current density and quasi-static extraction as distinct
+  from a full EMI compliance simulation.
+
+## Phase 7 — Reports and comparisons
+
+**Status: Planned**
+
+- PDF, CSV, JSON and reusable project files.
+- Report sections: overview, component provenance, operating conditions, solver
+  version/configuration, methods, results, hotspots, warnings, limitations and
+  assumptions.
+- Board revision comparison (geometry, stackup and results).
+- Reproducible run metadata and result caches.
+
+## Phase 8 — Advanced features
+
+**Status: Planned / optional**
+
+- Optional AI explanations strictly grounded in stored analysis data.
+- Plugin/extension manager and documented host API.
+- Additional component providers and databases.
+- Advanced visualisation, performance optimisation and cross-platform
+  installers/signing.
+
+AI must never produce or replace numerical simulation values; the product must
+remain fully functional without it.
+
+## Immediate next development queue
+
+1. Add CI (`cargo fmt --check`, tests, Linux build) and release packaging.
+2. Add STEP/VRML loading behind a controlled geometry feasibility spike, or
+   explicitly narrow the supported format and user expectations.
+3. Split project data from workspace UI state before implementing project
+   persistence.
+4. Begin Phase 2 with schematic net extraction and a BOM parser.
+5. Start an operating-profile + solver-adapter design spike with KiTherm, and
+   define the first validation cases before writing UI for results.
+6. Extend the current analysis slice: vertical/package thermal paths and
+   transient cases; inner-layer stripline and loss-aware signal integrity;
+   then current-density and EM through validated engines.
+
+## Cross-cutting definition of done
+
+A feature is not done unless:
+
+- its inputs, assumptions and provenance are recorded;
+- failure and cancellation are handled;
+- it has deterministic tests or an explicit validation case;
+- unsupported cases explain why they are unavailable;
+- context/architecture/status docs are updated;
+- no fabricated numeric output or decorative approximation is presented as an
+  engineering result.
