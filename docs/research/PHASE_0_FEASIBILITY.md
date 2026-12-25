@@ -7,11 +7,13 @@ workspace. This report covers import, UI/rendering technology, solver
 candidates, licensing and the recommended delivery sequence. It is not a
 validation report for any thermal/EM solver.
 
-> **Implementation update (2026-12-24, later work):** this report remains the
-> Phase 0 baseline. A first analysis slice has since been implemented in
-> `crates/cs-analysis`: steady-state 2D board-plane thermal and first-order
-> microstrip/lossless-line signal integrity. The statements below about no
-> solver being integrated describe the Phase 0 snapshot; see
+> **Implementation update (2026-12-25, later work):** this report remains the
+> Phase 0 baseline. Analysis slices have since been implemented in
+> `cs-kicad`/`cs-analysis`/`cs-app`: steady-state 2D board-plane thermal,
+> first-order microstrip/lossless-line signal integrity, schematic/BOM
+> component intelligence, operating profiles, first-order component losses,
+> LTspice CSV import and a loss-to-thermal workflow. The statements below
+> about no solver being integrated describe the Phase 0 snapshot; see
 > [DEVELOPMENT_STATUS.md](../../DEVELOPMENT_STATUS.md),
 > [SIMULATION_ENGINES.md](../../SIMULATION_ENGINES.md) and
 > [VALIDATION.md](../VALIDATION.md) for the current analysis status and limits.

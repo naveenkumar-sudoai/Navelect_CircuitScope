@@ -41,16 +41,17 @@ OPTIONS:
                             Per-surface convection coefficient (default 10)
         --grid <MM>         Thermal grid cell size (default 0.5 mm)
         --solve-thermal     Run the board-level steady-state thermal solver
-        --analysis <thermal|signal>
+        --analysis <thermal|signal|power>
                             Initial simulation mode
         --analyze-signal    Run the first-order microstrip signal analysis
+        --waveform <PATH>   Load an LTspice CSV/TXT waveform into Power analysis
     -h, --help              Print this help
     -V, --version           Print the application version
 
-Import, structural validation, 2D/3D visualisation and a 2D steady-state board
-thermal solver work offline. Thermal results are board-plane temperatures, not
-component junction or case temperatures. Other engines and AI features are not
-included.";
+Import, structural validation, 2D/3D visualisation, board-plane thermal,
+first-order signal integrity and power-component/loss workflows work offline.
+Thermal results are board-plane temperatures, not component junction or case
+temperatures. Full-physics engines and AI features are not included.";
 
 struct CliOptions {
     project: Option<PathBuf>,
@@ -70,6 +71,7 @@ struct CliOptions {
     solve_thermal: bool,
     analysis_mode: Option<AnalysisMode>,
     analyze_signal: bool,
+    waveform: Option<PathBuf>,
     help: bool,
     version: bool,
 }
@@ -94,6 +96,7 @@ impl Default for CliOptions {
             solve_thermal: false,
             analysis_mode: None,
             analyze_signal: false,
+            waveform: None,
             help: false,
             version: false,
         }
@@ -151,6 +154,7 @@ fn main() -> ExitCode {
         solve_thermal: options.solve_thermal,
         analysis_mode: options.analysis_mode,
         analyze_signal: options.analyze_signal,
+        waveform: options.waveform,
     };
     let result = eframe::run_native(
         "Navelect CircuitScope",
@@ -294,6 +298,7 @@ fn parse_args(arguments: impl Iterator<Item = String>) -> Result<CliOptions, Str
                 options.analysis_mode = Some(match value.to_ascii_lowercase().as_str() {
                     "thermal" => AnalysisMode::Thermal,
                     "signal" | "si" => AnalysisMode::SignalIntegrity,
+                    "power" => AnalysisMode::Power,
                     other => {
                         return Err(format!(
                             "unknown analysis '{other}'; expected 'thermal' or 'signal'"
@@ -302,6 +307,12 @@ fn parse_args(arguments: impl Iterator<Item = String>) -> Result<CliOptions, Str
                 });
             }
             "--analyze-signal" => options.analyze_signal = true,
+            "--waveform" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| "--waveform requires a path".to_owned())?;
+                options.waveform = Some(PathBuf::from(value));
+            }
             "--width" => {
                 let value = arguments
                     .next()
@@ -495,5 +506,17 @@ mod tests {
         assert_eq!(options.analysis_mode, Some(AnalysisMode::SignalIntegrity));
         assert!(options.analyze_signal);
         assert!(parse(&["--analysis", "bogus"]).is_err());
+    }
+
+    #[test]
+    fn parses_power_analysis_mode() {
+        let options = parse(&["board.kicad_pcb", "--analysis", "power"]).unwrap();
+        assert_eq!(options.analysis_mode, Some(AnalysisMode::Power));
+    }
+
+    #[test]
+    fn parses_power_waveform_option() {
+        let options = parse(&["board.kicad_pcb", "--waveform", "ltspice.csv"]).unwrap();
+        assert_eq!(options.waveform, Some(PathBuf::from("ltspice.csv")));
     }
 }

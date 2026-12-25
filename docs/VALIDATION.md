@@ -1,14 +1,14 @@
 # Validation Log
 
-**Snapshot:** 2026-12-24 · v0.1.0 analysis preview  
-**Environment:** Fedora Linux 44, Rust 1.100.1, Mesa llvmpipe software Vulkan
+**Snapshot:** 2026-12-25 · v0.1.0 power-analysis preview<br>
+**Environment:** Fedora Linux 44, Rust stable 1.101.0, Mesa llvmpipe software Vulkan
 (no hardware DRM device in the session).
 
 This log records what was actually verified for import, geometry, rendering,
-interaction and the first-order analysis slice. The thermal and
-signal-integrity checks below validate those narrow models against analytical
-cases and a few encoded examples; they are **not** sign-off, measurement
-validation or full-physics solver validation.
+interaction and the current first-order analysis/power slices. The thermal,
+signal-integrity and power-loss checks below validate narrow models against
+analytical cases, encoded examples and fixture/UI wiring; they are **not**
+sign-off, measurement validation or full-physics solver validation.
 
 ## 1. Deterministic test suite
 
@@ -18,32 +18,36 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **53 tests passed, 0 failed**.
+Result at the snapshot: **79 tests passed, 0 failed**.
 
 Coverage by area:
 
 - `cs-core`: geometry, arc reconstruction, rotation convention, polygon area,
   net summaries, shared pad geometry (6 tests).
 - `cs-kicad` unit: S-expression comments, escapes/Unicode, nesting/error
-  locations, outline stitching/open-chain handling (6 tests).
+  locations, outline stitching/open-chain handling, schematic/BOM CSV/XLSX
+  parsing and designator ranges (10 tests).
 - `cs-kicad` integration: name-only KiCad 10 nets, legacy numeric nets, project
   folder discovery, malformed `.kicad_pro` non-blocking import, rejection of
   non-board files, optional real-board smoke/regression (6 tests).
-- `cs-analysis`: thermal analytic/conservation/readiness cases (4 tests) and
-  microstrip/reflection/extraction/reference-coverage cases (10 tests).
+- `cs-analysis`: thermal analytic/conservation/readiness cases (4 tests),
+  microstrip/reflection/extraction/reference-coverage cases (10 tests),
+  component inventory/topology (2 tests), operating/loss (6 tests) and LTspice
+  waveform cases (6 tests).
 - `cs-app`: polygon-with-holes/islands, pad shapes/rotation, 2D hit-testing,
   2D bottom-view coordinate round-trip, 3D ray-AABB and projected picking,
   scene generation for board/stack, visibility switching, selection/net
   highlight, automation selection specs, drop entry selection, thermal
-  overlay/mode gating, selected-net resolution and signal-analysis wiring
-  (16 tests).
-- binary/CLI: display, thermal and signal-integrity option parsing and
-  invalid-value rejection (5 tests).
+  overlay/mode gating, selected-net resolution and signal-analysis wiring,
+  Power Analysis state/loss application, waveform loading and loss-to-thermal
+  wiring (22 tests).
+- binary/CLI: display, thermal, signal-integrity, power and waveform option
+  parsing and invalid-value rejection (7 tests).
 
 The optional real-board test returns early if `CIRCUITSCOPE_REFERENCE_PCB` is
-unset. It is included in the 53 count.
+unset. It is included in the 79 count.
 
-Tooling at the snapshot (isolated Rust 1.100.1 toolchain):
+Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
 - `cargo fmt --all -- --check` — clean.
 - `cargo clippy --workspace --all-targets -- -D warnings` — clean.
@@ -69,8 +73,10 @@ Observed:
 | 4-switch_buck_boost | 0 | 0 | 0 | 0 | 0 | 0 |
 
 The 4-switch project file was a valid 79-byte empty placeholder. It imported
-without error and produced an empty-board UI/finding state. The schematic and
-libraries were discovered, but no geometry was fabricated.
+without error and produced an empty-board UI/finding state. Its populated
+schematics (and, alongside the project for the inventory test, its XLSX BOM)
+were subsequently parsed for the Power Analysis validation below; no geometry
+was fabricated.
 
 ## 3. Connectivity regression metric
 
@@ -104,7 +110,7 @@ The known convention: back-side footprint child coordinates are used without a
 second mirror; rotation is
 `x' = x cos a + y sin a`, `y' = -x sin a + y cos a`.
 
-## 4. Analysis validation (first slice)
+## 4. Analysis and power validation (first slice)
 
 The automated analysis checks are:
 
@@ -137,6 +143,27 @@ The automated analysis checks are:
 - Layer-length accounting and app-level selected-net/signal-analysis wiring
   are tested.
 
+### Component intelligence and component losses
+
+- A deterministic CSV BOM, an XLSX BOM workbook and a synthetic schematic/BOM
+  fixture exercise header/sheet detection, reference ranges and multi-source
+  merging.
+- Component inventory tests cover field provenance and conflicts, classification
+  confidence, missing data, duplicate board references and topology hints with
+  an explicit confirmation requirement.
+- Operating-profile tests reject negative/non-finite inputs, zero switching
+  frequency and out-of-range duty cycles, and verify that presets invent no
+  electrical conditions.
+- MOSFET, diode, inductor, capacitor and resistor loss models are checked for
+  analytic breakdowns, optional switching/recovery terms, partial-result
+  warnings and negative-input rejection.
+- LTspice CSV/TSV/semicolon fixtures exercise time-column detection, numeric
+  and monotonic-time validation, signal metrics, trapezoidal signed average
+  V×I, negative-power preservation and the public synthetic demo fixture.
+- App tests cover Power Analysis state creation, V×I assignment, loss-table
+  replacement/ambient update, unmapped-component reporting and the
+  Document-level switch-to-Thermal solve.
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -155,6 +182,24 @@ labels the result a first-order estimate. With 3.3 V drive, 50 Ω source,
 layer stripline, coupling, dielectric/conductor loss and eye/crosstalk
 analysis are not part of this result.
 
+**Power project understanding, 4-switch buck-boost:** the four populated
+schematic files produced 168 schematic components. With the provided XLSX BOM
+placed alongside the project for the test (the BOM lives outside the board
+folder in the reference tree), the inventory reported 208 components, 184 BOM
+matches, 142 MPNs, 142 manufacturers and 42 datasheets. It also reported a
+low-confidence "Four-switch buck-boost / full-bridge power stage (possible)"
+hint with evidence, explicitly requiring confirmation. The board file is an
+empty placeholder, so no thermal result is reported.
+
+**Power UI chain, SGP40-D-R4:** loaded `fixtures/ltspice_demo.csv` (synthetic,
+13 samples, 0–2.4 µs, `Vds_Q1`/`Id_Q1`), assigned the 0.215 W signed average
+V×I to C1, applied the active profile and observed the workspace switch to
+Thermal and solve: one 0.215 W source, 2346 cells, 42.77–49.51 °C board-plane
+temperature, average 44.19 °C. The waveform was loaded through the
+`--waveform` CLI option; the UI's Use-V×I and Apply buttons were clicked in the
+running app. This validates the wiring, not device accuracy or a realistic
+capacitor application.
+
 ## 5. Visual/interactive QA
 
 The real application was launched and viewport screenshots were captured via
@@ -172,6 +217,9 @@ Checked states:
 - SGP40 Analyze workspace: 2D and 3D thermal heatmaps for `U1 = 0.5 W`;
   signal-integrity extraction for `/VCC` with a partial-reference warning; the
   step-response panel before and during playback.
+- 4-switch schematic inventory and topology hint; SGP40 Power Analysis
+  component/provenance detail, loss editor, waveform signal mapping, post-V×I
+  loss table and the resulting thermal heatmap.
 
 State/CLI checks (these use the same document operations as the UI controls):
 
@@ -207,16 +255,29 @@ X11/XWayland:
 - clicking Play changed the control to Pause and advanced the displayed time
   (observed at 1.181 ns) while the waveform playhead, instantaneous line strip
   and source/load read-outs updated.
+- in Power Analysis, scrolled the long panel, loaded the synthetic waveform via
+  `--waveform`, verified the auto-selected voltage/current signals and signed
+  average, clicked **Use V×I for selected component**, observed C1's loss-entry
+  source change to LTspice waveform, clicked **Apply losses & solve thermal**,
+  and observed the mode change to Thermal with the 0.215 W source, 2346 cells
+  and 42.77–49.51 °C heatmap.
 
 The app remained responsive during playback. Pointer clicks on the Thermal and
 SI mode toggles were also verified in both directions: switching to Thermal
 showed the computed heatmap, and switching back to SI hid it and restored the
 previously computed signal result.
 
+The final installed release (version 0.1.0) was smoke-tested as well:
+`--screenshot` runs for Power Analysis with the synthetic waveform and for
+Signal Integrity both exited 0 on SGP40-D-R4, and
+`gtk-launch navelect-circuitscope` with a minimal `PATH` started the installed
+binary. The tracked welcome image was regenerated from the installed release.
+
 These tests used an X11/XWayland window; the native Wayland path was used by the
 regular screenshot runs but not pointer-automated. Not yet scripted:
 
-- the native file dialog;
+- the native file dialog (including the Power Analysis waveform import button;
+  waveform loading was automated through `--waveform`);
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);
@@ -259,13 +320,25 @@ some show external user projects. Do not publish those without permission.
   GPU hardware.
 - STEP/VRML model dimensions/geometry (not implemented).
 - The first-order board-plane thermal and microstrip/SI results against
-  measurements or independent field solvers; their analytical checks pass, but
-  they are not fit for sign-off.
+  measurements or independent field solvers; likewise, the first-order
+  component loss models and LTspice V×I averaging are not validated against
+  hardware measurements. Their analytical checks pass, but they are not fit
+  for sign-off.
 - Inner-layer stripline, coplanar/lossy/dispersive signal integrity, crosstalk,
   eye diagrams and multi-port S-parameters.
 - Full 3D/transient thermal, junction/package/case temperatures, current
   density, parasitic extraction and electromagnetic analysis.
-- Schematic/BOM parsing (not implemented).
+- Schematic net connectivity, topology confirmation and automatic
+  operating-point/current derivation (the current topology output is a
+  component-mix hint only).
+- Datasheet content retrieval, provider/LCSC lookup, persistent component
+  database/cache and SPICE model association.
+- XLS/XLSM/ODS workbook paths (implemented through `calamine`) and multi-sheet
+  BOM selection; only a synthetic XLSX and the real XLSX BOM were exercised.
+- Power Analysis editing through the full UI: profile-field edits, loss-model
+  model/value edits, mode/profile switching, component selector filtering and
+  the native waveform file dialog were not all pointer-automated.
+- LTspice binary `.raw` import (not implemented).
 - Windows/macOS behaviour and installers.
 
 ## 8. Future analysis and solver validation gates

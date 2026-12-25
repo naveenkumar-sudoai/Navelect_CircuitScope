@@ -11,7 +11,9 @@ use circuitscope_core::{
 };
 use thiserror::Error;
 
+use crate::bom::import_boms;
 use crate::outline::derive_outline;
+use crate::schematic::import_schematics;
 use crate::sexpr::{SExpr, SList, parse};
 
 #[derive(Debug, Error)]
@@ -78,6 +80,8 @@ pub fn import_project(path: impl AsRef<Path>) -> Result<LoadedProject, ImportErr
 
     let schematic_paths = files_with_extension(&root, "kicad_sch");
     let bom_files = find_bom_files(&root);
+    let schematic = import_schematics(&schematic_paths);
+    let bom = import_boms(&bom_files);
 
     let mut project = LoadedProject {
         root,
@@ -86,6 +90,8 @@ pub fn import_project(path: impl AsRef<Path>) -> Result<LoadedProject, ImportErr
         project_path,
         schematic_paths,
         bom_files,
+        schematic,
+        bom,
         board,
     };
 
@@ -130,6 +136,26 @@ pub fn import_project(path: impl AsRef<Path>) -> Result<LoadedProject, ImportErr
             "Schematic relationships, circuit topology and BOM cross-checks are unavailable for this import.",
             ItemRef::Board,
         ));
+    }
+    if let Some(schematic) = &project.schematic {
+        for warning in &schematic.warnings {
+            project.board.findings.push(Finding::warning(
+                "schematic.import",
+                "Schematic inventory was partially imported",
+                warning.clone(),
+                ItemRef::Board,
+            ));
+        }
+    }
+    if let Some(bom) = &project.bom {
+        for warning in &bom.warnings {
+            project.board.findings.push(Finding::warning(
+                "bom.import",
+                "BOM inventory was partially imported",
+                warning.clone(),
+                ItemRef::Board,
+            ));
+        }
     }
     sort_findings(&mut project.board);
     Ok(project)

@@ -10,6 +10,7 @@ pub mod chrome;
 pub mod document;
 pub mod inspector;
 pub mod polygon;
+pub mod power_ui;
 pub mod renderer3d;
 pub mod scene;
 pub mod shapes;

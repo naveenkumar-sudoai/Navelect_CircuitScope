@@ -1,17 +1,20 @@
 # Development Status
 
-**Version:** 0.1.0 (Analysis preview)  
-**Status date:** 2026-12-24  
-**Primary environment:** Fedora Linux 44, Rust/Cargo 1.100.1, Mesa llvmpipe software Vulkan
+**Version:** 0.1.0 (Power-analysis preview)<br>
+**Status date:** 2026-12-25<br>
+**Primary environment:** Fedora Linux 44, Rust stable 1.101.0, Mesa llvmpipe software Vulkan
 
 ## Summary
 
 The repository contains a working native Rust application that imports real
-KiCad boards, validates structural data, and lets a user inspect the actual
-board interactively in 2D and 3D. A first analysis slice adds an own
-steady-state board-plane thermal solver and a first-order microstrip
-signal-integrity model. Both are deliberately narrow models with explicit
-limits; full 3D thermal/CFD, EM, parasitic and current-density analysis are not
+KiCad boards, schematics and BOM tables, validates structural data, and lets a
+user inspect the actual board interactively in 2D and 3D. The current analysis
+slice adds an own steady-state board-plane thermal solver, a first-order
+microstrip signal-integrity model, automatic component inventory with
+provenance, operating profiles, first-order component loss models, LTspice
+waveform import and a loss-to-thermal workflow. These are deliberately narrow
+models with explicit limits; schematic connectivity, datasheet content,
+full 3D thermal/CFD, EM, parasitic and current-density analysis are not
 implemented.
 
 The Phase 1 foundation is usable. It is not a completed product.
@@ -35,9 +38,14 @@ The Phase 1 foundation is usable. It is not a completed product.
   - board/footprint graphical layers;
   - KiCad 10 net names and legacy numeric net tables.
 - Structural audit and import findings.
-- Project, schematic and BOM file discovery (schematics/BOMs not parsed yet).
-- Deterministic fixtures: `fixtures/board_kicad10.kicad_pcb` and
-  `fixtures/board_kicad7.kicad_pcb`.
+- Project, schematic and BOM file discovery.
+- Schematic symbol/property import (`in_bom`, `on_board`, `dnp`, value,
+  footprint, MPN, manufacturer, datasheet, LCSC and arbitrary properties).
+- BOM import for CSV/TSV and spreadsheets (XLSX/XLSM/XLS/ODS), including
+  header/sheet detection and reference-list/range expansion.
+- Deterministic fixtures: `fixtures/board_kicad10.kicad_pcb`,
+  `fixtures/board_kicad7.kicad_pcb`, `fixtures/bom_demo.xlsx` and
+  `fixtures/ltspice_demo.csv` (synthetic).
 
 ### User interface
 
@@ -49,7 +57,7 @@ The Phase 1 foundation is usable. It is not a completed product.
   - component search by reference/value/library/properties;
   - net search and highlight;
   - selectable structural findings.
-  - Thermal and signal-integrity analysis workspaces.
+  - Power, thermal and signal-integrity analysis workspaces.
 - Inspector:
   - board overview, dimensions, stackup, statistics, findings and provenance;
   - component identity/placement/nets/pads/3D-model references;
@@ -120,11 +128,12 @@ The Phase 1 foundation is usable. It is not a completed product.
   - explicit flags for partial reference-plane coverage, multiple trace widths
     and ignored conductor thickness.
 - Analysis UI:
-  - Analyze tab with Thermal/Signal-integrity modes;
+  - Analyze tab with Power/Thermal/Signal-integrity modes;
   - selected-part heat source entry, source filtering and conditions;
   - selected-net/layer choice, termination inputs, result metrics, warnings,
     assumptions and interactive waveform playback;
-  - CLI startup options for analysis mode, thermal solve and signal analysis.
+  - CLI startup options for analysis mode, thermal solve, signal analysis and
+    an initial LTspice waveform.
 - Guardrails:
   - results are computed from imported geometry, never fabricated or loaded
     from a decorative data set;
@@ -134,6 +143,70 @@ The Phase 1 foundation is usable. It is not a completed product.
     partial coverage between 50 % and 99.5 % is reported as an approximate
     result with a warning;
   - neither model is described as DRC, electrical sign-off, CFD or full-wave EM.
+
+### Power project understanding and component losses
+
+- Project understanding:
+  - schematic placeable symbols and properties are imported with source file;
+  - BOM CSV/TSV/XLSX rows are imported with column/sheet provenance;
+  - board footprints, schematic symbols and BOM rows are merged by reference
+    into one component record;
+  - identity fields (value, footprint, MPN, manufacturer, datasheet, LCSC,
+    generic properties) retain their source and detail, with conflict and
+    missing-field warnings;
+  - component classes are inferred from reference prefixes, metadata and
+    custom properties, with confidence and classification basis;
+  - power-topology candidates are emitted as `Four-switch buck-boost /
+    full-bridge`, `Dual active bridge`, etc. only from component mix and
+    metadata. They always carry low/medium confidence, evidence and a
+    "needs confirmation" marker;
+  - explicit limitations state that schematic net connectivity and datasheet
+    contents are not reconstructed.
+- Operating profiles:
+  - five named session profiles; electrical fields start empty and are
+    validated for finiteness, sign and duty range;
+  - per-profile component loss-entry maps; switching frequency, duty cycle,
+    ambient, cooling and operating mode are editable;
+  - switching frequency feeds switching-loss terms and ambient feeds the
+    thermal apply; other fields are recorded context and do not derive
+    currents or convection yet;
+  - profiles are not persisted to disk yet.
+- Component loss models:
+  - manual watt value;
+  - MOSFET: `Irms²·Rds(on)`, optional `fsw·(Eon+Eoff)` and optional
+    gate-drive `Qg·Vgs·fsw`;
+  - diode: `Vf·Iavg` and optional reverse-recovery energy;
+  - inductor DCR, capacitor ESR and resistor I²R;
+  - missing switching/recovery/core data is reported as partial rather than
+    assumed zero; negative inputs are rejected;
+  - loss entries label their source (manual, model estimate or LTspice
+    waveform).
+- LTspice waveform import:
+  - CSV, TSV and semicolon-separated text exports;
+  - automatic time-column detection, numeric validation and strictly
+    increasing-time validation;
+  - signal metrics (min/max/mean/RMS/duration/samples) and signed average V×I
+    by trapezoidal integration;
+  - UI signal pickers, file metadata, current RMS, signed-power sign check and
+    explicit assignment to the selected component for the active profile.
+- Power Analysis UI:
+  - automatic inventory summary with board/schematic/BOM source counts and
+    MPN/manufacturer/datasheet coverage;
+  - topology evidence display with confirmation requirement;
+  - component selector (power candidates by default; all components on demand),
+    identity/evidence/missing fields/classification basis/additional
+    properties;
+  - loss-model editor, live estimate breakdown and active-profile loss table;
+  - "Apply losses & solve thermal" replaces all board-part powers with the
+    active profile's mapped losses, sets ambient, switches to Thermal and
+    solves; unmatched configured entries are reported, not silently applied;
+  - last-apply report and error display.
+- Guardrails:
+  - no component ratings, operating currents or missing datasheet values are
+    invented;
+  - no topology hint is presented as confirmed without schematic connectivity;
+  - component-level loss models are first-order and carry completeness/limit
+    flags; they are not device sign-off.
 
 ### Platform/operations
 
@@ -147,17 +220,19 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 53 tests
+cargo test --workspace --locked      # 79 tests
 ```
 
 Current count after the last additions:
 
 - `cs-core`: 6 tests.
-- `cs-kicad` unit tests: 6; deterministic integration tests: 6.
-- `cs-analysis`: 14 tests (4 thermal, 10 signal-integrity/geometry).
-- `cs-app` library tests: 16.
-- Binary/CLI tests: 5.
-- **Total: 53**. The optional external-board integration test is one of those
+- `cs-kicad` unit tests: 10 (including schematic/BOM/CSV/XLSX); deterministic
+  integration tests: 6.
+- `cs-analysis`: 28 tests (4 thermal, 10 signal-integrity/geometry, 2 component
+  inventory, 12 operating/loss/LTspice-waveform).
+- `cs-app` library tests: 22.
+- Binary/CLI tests: 7.
+- **Total: 79**. The optional external-board integration test is one of those
   tests; it returns early when `CIRCUITSCOPE_REFERENCE_PCB` is not set, then
   asserts imported counts and connectivity when it is set.
 
@@ -165,6 +240,8 @@ Tests cover:
 
 - S-expression syntax/escapes/errors/comments;
 - layer/stackup/footprint/pad/track/via/zone parsing;
+- schematic symbol/property parsing and BOM CSV/TSV/XLSX parsing, reference
+  ranges and header/sheet detection;
 - KiCad 10 and legacy net resolution;
 - project discovery and malformed-project handling;
 - outline stitching/open-chain detection;
@@ -173,13 +250,22 @@ Tests cover:
 - 2D/3D picking;
 - layer visibility, scene modes and scene generation;
 - net highlight and selection state;
-- CLI parsing and automation `--select` resolution.
+- CLI parsing and automation `--select` resolution;
 - thermal conduction/analytic balance, convective heat conservation and
   readiness blockers;
 - thermal overlay/mode gating and CLI thermal options;
 - microstrip reference example, reflection-waveform analytic cases, short-line
   rejection, stackup extraction and partial reference-plane warning;
-- selected-net resolution and app-level signal-analysis wiring.
+- selected-net resolution and app-level signal-analysis wiring;
+- component inventory merging/provenance/conflicts, classification confidence,
+  duplicate board references and topology-hint confirmation;
+- operating-profile validation/presets, MOSFET/diode/passive loss breakdowns
+  and partial-result/negative-input handling;
+- LTspice CSV/TSV/semicolon parsing, monotonic-time validation, signed power
+  and signal metrics, including the synthetic public fixture;
+- Power Analysis state, V×I assignment, loss-to-thermal replacement/ambient,
+  unmatched-component reporting and Document-level switch-to-Thermal solve;
+- CLI parsing for `--analysis power` and `--waveform`.
 
 External-board smoke/regression checks (`CIRCUITSCOPE_REFERENCE_PCB`) were run
 against:
@@ -213,30 +299,51 @@ Real-board checks run through the application at this snapshot:
   rise time, the ideal lossless step response gives Γsource = −0.372,
   Γload = 1.000, 4.53 V peak and 3.30 V steady state. Inner-layer stripline,
   coupling, loss and eye/crosstalk analysis are not included.
+- **Power project understanding, 4-switch buck-boost schematic plus the
+  provided XLSX BOM:** the four populated `.kicad_sch` files yield 168
+  schematic components. With the BOM placed alongside the project for the
+  test, the inventory contains 208 components, 184 BOM matches, 142 MPNs,
+  142 manufacturers and 42 datasheets. It reports a low-confidence
+  "Four-switch buck-boost / full-bridge power stage (possible)" hypothesis with
+  evidence. The project's `.kicad_pcb` is an empty placeholder, so no
+  connectivity or thermal result is claimed.
+- **Power UI chain, SGP40-D-R4 plus the synthetic LTspice fixture:** selecting
+  C1, loading `fixtures/ltspice_demo.csv`, assigning its 0.215 W average V×I
+  and applying the profile switched the workspace to Thermal and solved a
+  2346-cell board-plane case with one 0.215 W source: 42.77–49.51 °C, average
+  44.19 °C. This validates the UI wiring and loss-to-thermal handoff; the
+  synthetic waveform on a capacitor is not a device-accuracy claim.
 
 Additional verification in the handoff environment:
 
 - `cargo check --workspace --locked` with `RUSTFLAGS="-D warnings"` completed
   cleanly.
 - A final release build (`cargo build --release --locked -p circuitscope`)
-  containing the analysis slice completed and was installed to `~/.local`.
+  containing the power-analysis and prior analysis slices completed and was
+  installed to `~/.local`. `cargo test --workspace --locked` passed all 79 tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
   desktop entry passes `desktop-file-validate`. The installed launcher uses
   absolute `Exec`/`TryExec` paths (GNOME's session PATH does not include
   `~/.local/bin`), and launching via `gtk-launch` with a minimal PATH succeeded.
-  The installed release binary reported version 0.1.0 and completed an
-  installed `--screenshot --analysis signal --analyze-signal` run on the
-  SGP40-D-R4 board with exit code 0.
+  The installed release binary reported version 0.1.0 and completed installed
+  `--screenshot` runs for signal integrity (`--analysis signal
+  --analyze-signal`) and Power Analysis (`--analysis power --waveform` on the
+  synthetic fixture) on the SGP40-D-R4 board with exit code 0.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
 - The analysis UI was driven with the debug build under X11/XWayland: switching
   Thermal ↔ SI by pointer, scrolling the signal panel, and pressing Play to
   advance the waveform and read-outs.
+  Power Analysis was driven in the same way: scrolling the panel, selecting a
+  component, importing via `--waveform`, clicking Use V×I, assigning the loss to
+  the active profile, clicking Apply losses & solve thermal and observing the
+  mode switch plus solved thermal result.
   The remaining untested gestures are listed in
   [docs/VALIDATION.md](docs/VALIDATION.md).
-- An isolated Rust 1.100.1 toolchain supplied rustfmt 1.11.0 and Clippy 0.1.100.
+- An isolated Rust stable 1.101.0 toolchain supplied rustfmt 1.12.0 and
+  Clippy 0.1.101.
   `cargo fmt --all -- --check` and
   `cargo clippy --workspace --all-targets -- -D warnings` complete cleanly.
 
@@ -251,6 +358,9 @@ captured for:
 - SGP40 analysis: 2D and 3D thermal heatmaps, Analyze mode switching,
   signal-integrity extraction with a partial reference-plane warning, and the
   waveform after starting playback;
+- Power analysis: four-switch schematic inventory, SGP40 component/provenance
+  detail, loss editor, LTspice waveform mapping, V×I assignment and the
+  resulting Thermal solve;
 - 4-layer `sneaky_assistant` board: 2D and 3D exploded stack;
 - valid empty board;
 - bad path error state.
@@ -265,18 +375,26 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 
 ## Not implemented
 
-- .kicad_sch semantic parsing or schematic-derived connectivity.
+- Schematic net connectivity/netlist extraction (symbols and properties are
+  parsed; connectivity and logical circuit structure are still missing).
 - `.kicad_pro` semantic settings (net classes, text variables, design-rule
   overrides) beyond JSON validation and file discovery.
-- BOM parsing or LCSC/JLCPCB/provider lookups.
-- Component/datasheet database, SPICE model handling.
-- Operating profiles, topology inference, electrical loss calculation.
+- LCSC/JLCPCB/provider lookups; imported LCSC fields are display-only.
+- Datasheet fetching/content parsing, a persistent component database/cache
+  and SPICE model handling.
+- Automatic topology confirmation and rating-aware operating-point derivation.
+- Temperature-dependent loss models, inductor AC/core loss, capacitor
+  bias/temperature/ESR-frequency models and MOSFET body-diode/reverse-recovery
+  modeling.
+- LTspice binary `.raw` import and circuit simulation (text/CSV import is
+  implemented).
 - Full 3D thermal/CFD, junction/package/case temperatures, radiation, airflow
   and transient heating.
 - Current-density, parasitic-extraction and full-wave electromagnetic solvers.
 - Inner-layer stripline, coplanar coupling, conductor-thickness/dispersion/
   loss-aware signal integrity, crosstalk and eye diagrams.
-- Result caches, report generation and persistence of analysis runs.
+- Result caches, report generation and persistence of profiles/loss entries/
+  analysis runs.
 - STEP/VRML/glTF loading.
 - Custom-pad exact geometry.
 - Saving a reusable project file or viewing revision comparisons.
@@ -297,7 +415,9 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 7. File dialogs depend on the XDG desktop portal on Linux; some minimal desktop
    sessions may not support it.
 8. No CI, signing or release packaging.
-9. The provided 4-switch reference board is empty; real validation used other
+9. The provided 4-switch reference board is an empty placeholder. Its
+   schematics and XLSX BOM were used for inventory validation, but no
+   connectivity or thermal result is possible; thermal validation used other
    boards.
 10. The thermal solver is a board-plane model. It reports no junction, package
     or case temperature; temperatures can look high without package/radiation
@@ -310,19 +430,37 @@ compositing were exercised; performance on real GPUs is not benchmarked.
     layers have no signal-integrity result in this slice.
 13. The default source/load/rise-time values in the SI panel are illustrative
     inputs; they are not derived from a device model or circuit simulation.
+14. Topology hypotheses are component-mix heuristics because schematic
+    connectivity is not yet parsed. They must not drive automatic currents,
+    losses or safety conclusions without user confirmation.
+15. Component loss models are first-order and require user/imported data.
+    Operating profiles, values and loss entries are session-only, start
+    empty, and do not infer currents from component ratings.
+16. BOM discovery scans project-root files only. A BOM outside the project
+    directory (for example in a reference folder) will not be found, and
+    spreadsheet import selects the first sheet with a recognized reference
+    header.
+17. LTspice import is text/CSV only and currently runs the file dialog/parse on
+    the UI thread. Binary `.raw` files and very large waveforms need a future
+    background/reader path.
 
 ## Immediate next steps
 
 1. Add formatting/tests/build CI and Fedora release packaging.
 2. Complete or formally narrow the STEP/VRML 3D-model milestone.
 3. Split project data from workspace UI state in preparation for project files.
-4. Start Phase 2: schematic connectivity and BOM parsing, then provider
-   adapters and a reusable component database.
-5. Design the operating-profile and solver-adapter contract; run a KiTherm
-   feasibility spike with external-process isolation and a validation case.
-6. Extend the analysis slice: vertical via/package thermal paths and transient
-   cases, then inner-layer stripline and loss-aware signal integrity; add
-   current-density and EM only through validated engines.
+4. Continue Phase 2: schematic connectivity/netlist extraction, datasheet
+   content retrieval, provider adapters and a persistent component database/
+   cache. Derive circuit currents/losses only after connectivity and user
+   confirmation.
+5. Persist operating profiles, component evidence and loss entries; move
+   LTspice file parsing and solver work to background jobs; then design the
+   generic solver-adapter contract and run a KiTherm feasibility spike with
+   external-process isolation and a validation case.
+6. Extend the analysis slice: temperature-dependent loss models, package/via
+   thermal paths and transient cases, then inner-layer stripline and loss-aware
+   signal integrity; add current-density and EM only through validated
+   engines.
 
 See [ROADMAP.md](ROADMAP.md) for phase detail and [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)
 for the handoff brief.

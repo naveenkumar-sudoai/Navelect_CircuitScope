@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Navelect CircuitScope — KiCad PCB inspection, 2D/3D visualization and first-order analysis workspace"
+description = "Navelect CircuitScope — KiCad PCB/power-component inspection, 2D/3D visualization and first-order power-analysis workspace"
 
 [[bin]]
 name = "circuitscope"

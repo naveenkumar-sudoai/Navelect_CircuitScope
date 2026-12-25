@@ -1,9 +1,11 @@
 # Architecture
 
-> Status: implemented foundation plus the first first-order analysis slice
-> (0.1.0). `cs-analysis` now contains a board-plane thermal solver and a
-> first-order microstrip signal-integrity model; full 3D/CFD/EM solvers remain
-> planned. Last reviewed 2026-12-24.
+> Status: implemented foundation plus the first first-order analysis and
+> power-understanding slices (0.1.0). `cs-analysis` contains the board-plane
+> thermal solver, first-order microstrip signal integrity, component
+> reconciliation/classification, operating profiles, loss models and LTspice
+> waveform normalization. Full 3D/CFD/EM solvers remain planned. Last reviewed
+> 2026-12-25.
 
 ## 1. System overview
 
@@ -29,6 +31,7 @@ tested without starting a window.
                                  │
                                  ├──────────────► cs-analysis
                                  │               thermal + microstrip SI
+                                 │               + component/loss engines
                                  │               (no UI, first-party models)
                                  │
                                  ▼
@@ -57,6 +60,8 @@ UI-independent data. Public modules:
   which computes net summaries and statistics after import.
 - `validation` — `Finding`, `Severity`, `ItemRef`, `audit_board`.
 - `project` — `LoadedProject` (resolved files + `Board`) and file summary.
+- `schematic` — raw schematic symbol/property inventory.
+- `bom` — raw BOM tables (columns, rows, parsed references, source sheet).
 
 Design constraints:
 
@@ -89,6 +94,10 @@ Key model conventions:
   regexes for board structure. Unknown nodes remain representable to callers;
   malformed files return file/line/column diagnostics.
 - `importer` — project resolution and the typed importer.
+- `schematic` — KiCad schematic symbol/property import (references, values,
+  footprints, MPN/manufacturer/datasheet/LCSC and arbitrary properties).
+- `bom` — CSV/TSV/XLSX BOM import with header detection, sheet selection and
+  designator-list/range expansion.
 - `outline` — reconstructs `Edge.Cuts` loops by stitching line/arc/polygon
   segments with quantised endpoint matching and reports open chains.
 
@@ -106,6 +115,9 @@ Import pipeline:
 8. Run the structural audit and append import-specific findings.
 9. Resolve optional `.kicad_pro` JSON for validity only; add missing-file
    findings without blocking board import.
+10. Parse discovered schematic files and BOM files into raw inventories.
+    Schematic/BOM parse failures become warnings/findings and never block the
+    board import.
 
 Explicitly supported/reported:
 
@@ -117,6 +129,9 @@ Explicitly supported/reported:
 - Segment and arc tracks, through/blind/micro via spans.
 - Zone outlines and filled polygons across single or multiple layers.
 - Footprint properties and fallback `fp_text` reference/value.
+- Schematic placed symbols, properties, `in_bom`/`on_board`/`dnp` flags.
+- BOM columns/rows for CSV, TSV and spreadsheets; designator ranges such as
+  `R1-R3` are expanded.
 - 3D model references (path, offset, scale, rotate) without tessellation.
 - Curves are sampled; unsupported constructs are reported rather than causing
   the whole board to fail.
@@ -129,12 +144,14 @@ Limitations recorded in findings/UI:
   imported model.
 - Numeric net codes not found in a legacy table are reported as unresolved.
 - Zone fills not present in a refilled file are reported.
+- Schematic net connectivity and full logical circuit extraction are not
+  reconstructed in this slice.
 
 ### `crates/cs-analysis`
 
 UI-independent analysis engines and their validation tests. The crate depends
-on `cs-core` and `thiserror`; it has no egui/wgpu dependency. The first slice
-contains:
+on `cs-core`, `csv`, `serde` and `thiserror`; it has no egui/wgpu dependency.
+The current slice contains:
 
 - `thermal` — steady-state 2D finite-volume board-plane conduction with
   top/bottom convection. It builds a per-cell copper-coverage field from
@@ -151,11 +168,23 @@ contains:
   finite-rise step, source/load reflection coefficients and sampled
   source/load waveforms. Exposes `SignalLine`, `Termination`, `StepResponse`
   and `SignalError`.
+- `components` — reconciles board footprints, schematic symbols and BOM rows
+  by reference. It records provenance for identity fields, flags conflicts and
+  missing fields, classifies components from reference/metadata heuristics and
+  emits topology hypotheses. Topology is based on component mix and metadata,
+  not schematic connectivity; every hypothesis requires confirmation and
+  carries evidence and confidence.
+- `power` — operating profiles, first-order component loss models, and LTspice
+  CSV/TXT waveform import with trapezoidal mean/RMS/signed-average-V×I
+  metrics. Loss application replaces board-part thermal powers and ambient
+  from one explicitly selected profile.
 
 The crate returns structured results and explanations; `cs-app` owns the
-analysis workspace state, overlays and waveform playback. Unsupported models
-(inner-layer stripline, junction/case thermal paths, CFD/radiation, lossy or
-coupled lines) are rejected or documented rather than silently approximated.
+analysis workspace state, overlays, waveform playback and loss editor.
+Unsupported models (inner-layer stripline, junction/case thermal paths,
+CFD/radiation, lossy or coupled lines, schematic net extraction, datasheet
+content extraction) are rejected or documented rather than silently
+approximated.
 
 ### `crates/cs-app`
 
@@ -165,8 +194,9 @@ Application modules:
 |---|---|
 | `app.rs` | eframe application, load/dialog jobs, top/status chrome, keyboard shortcuts, screenshot mode, selection spec resolution |
 | `document.rs` | Open project workspace state: layer visibility, selection, net highlight, measurement, cameras, cached render data, current GPU scene |
-| `analysis.rs` | Analysis mode/thermal state, thermal readiness and solve dispatch, thermal overlay/result panel |
+| `analysis.rs` | Analysis mode/thermal state, thermal readiness and solve dispatch, thermal overlay/result panel, power-state ownership/dispatch |
 | `signal_ui.rs` | Selected-net signal state, microstrip extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
+| `power_ui.rs` | Power project-summary/inventory UI, component/provenance inspection, operating profiles, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
 | `shapes.rs` | Backwards-compatible re-export of `cs-core::pad_geometry` for 2D/3D pads |
 | `view2d.rs` | 2D camera, painting, layer composition, labels, thermal heatmap, picking, measurement, 2D selection |
@@ -197,7 +227,7 @@ Application modules:
 - selection/hover/net highlight and measurement state,
 - `View2D` and `View3D` camera state,
 - `AnalysisState` (thermal settings/powers/result, SI state and the active
-  analysis mode),
+  analysis mode, component inventory, operating profiles and loss entries),
 - a cached `Arc<GpuScene>` and a dirty flag.
 
 `Document::ensure_scene` rebuilds the CPU scene when 3D layer visibility, net
@@ -290,6 +320,8 @@ and permits future result volumes/meshes to reuse the same path.
 
 - File parsing runs on a `std::thread` and returns via an `mpsc` channel.
   Egui context repaint requests wake the UI.
+- Board, schematic and BOM import run inside that project-load job; schematic/
+  BOM parse problems become warnings/findings and never discard a valid board.
 - A new import replaces the previous receiver; stale work cannot overwrite the
   current document.
 - The sidebar/inspector/canvas all run on the UI thread and only read immutable
@@ -302,6 +334,10 @@ and permits future result volumes/meshes to reuse the same path.
 - Screenshot mode drives 40 frames after load before invoking egui's viewport
   screenshot callback, saves RGBA8 PNG with the `image` crate and closes the
   window. It is a QA hook, not an analysis feature.
+- The LTspice waveform file picker/parse and the thermal/loss application are
+  currently synchronous on the UI thread. They are small for the tested files,
+  but very large waveforms and long external solves need a future job/cancel
+  path.
 
 There is no async runtime or network client in the core path.
 
@@ -339,10 +375,13 @@ selection. The inspector and board overview distinguish:
 - computed analysis results kept in the Analyze workspace with their model
   labels and limits rather than being presented as file/geometry facts.
 
-The first analysis slice keeps its computed thermal/SI results separate from
-file and geometry facts and shows model assumptions/warnings. A general
-persisted provenance record for model/solver identity, model version, inputs
-and user assumptions is still future work.
+Computed thermal/SI/power-loss results stay separate from file and geometry
+facts and keep their model assumptions/warnings. Component fields show their
+source and source detail, conflicts between sources are flagged, loss entries
+label their origin (manual, model estimate or LTspice waveform), and topology
+hints carry evidence/confidence plus a confirmation requirement. A general
+persisted provenance record for solver/model identity/version and complete run
+conditions is still future work.
 
 ## 7. Extension points (current)
 
@@ -370,29 +409,30 @@ exist today: `cs-core`, `cs-kicad`, `cs-analysis` and `cs-app`.
 |---|---|---|
 | Application shell | `cs-app` | present |
 | UI/workspace manager | `cs-app` | present, basic layouts |
-| KiCad importer | `cs-kicad` | present (board geometry; not schematic yet) |
+| KiCad importer | `cs-kicad` | present (board geometry, schematic symbol inventory, CSV/TSV/XLSX BOM; no schematic netlist) |
 | PCB geometry engine | `cs-core` + `cs-app::polygon` | present, incremental |
-| Component intelligence | `cs-components` planned | Phase 2 |
-| Datasheet retrieval | `cs-components` adapters planned | Phase 2 |
-| Operating conditions | `cs-analysis` + future profiles | partial (thermal settings, SI termination; no saved profile) |
-| Electrical analysis | `cs-analysis` | partial (ideal lossless transmission line only) |
+| Component intelligence | `cs-kicad` raw import + `cs-analysis` reconciliation + `cs-app` UI | partial (provenance/classification/topology hints; no schematic connectivity, datasheet content or persistent component DB) |
+| Datasheet retrieval | `cs-components` adapters planned | partial (datasheet URLs imported when present; no fetch/parse) |
+| Operating conditions | `cs-analysis` profiles + `cs-app` editor | partial (per-session profiles and loss entries; no persistence) |
+| Electrical analysis | `cs-analysis` | partial (ideal lossless transmission line and first-order component loss models; no circuit simulator) |
 | Thermal analysis | `cs-analysis` (board plane); full 3D adapter future | partial (steady-state 2D board plane) |
 | Current/return path | `cs-current` planned | Phase 4 |
 | Parasitic extraction | `cs-parasitics` planned | Phase 5 |
 | Electromagnetic analysis | `cs-em` planned | Phase 6 |
-| Simulation orchestration | `cs-analysis` present, generic engine interface planned | partial (direct thermal/SI calls) |
+| Simulation orchestration | `cs-analysis` present, generic engine interface planned | partial (direct thermal/SI/loss-to-thermal calls; no external job/cancel interface) |
 | 2D renderer | `cs-app::view2d` | present |
 | 3D renderer | `cs-app::view3d` + `renderer3d` + `scene` | present |
-| Result processing | `cs-analysis` types + `cs-app` views; `cs-results` future | partial (in-memory thermal/SI only) |
+| Result processing | `cs-analysis` types + `cs-app` views; `cs-results` future | partial (in-memory thermal/SI/power results; no persistence/cache) |
 | Report generation | `cs-report` planned | Phase 7 |
 | Local project DB | `cs-store` planned | Phase 2/3 |
 | Optional AI | `cs-ai` optional planned | Phase 8 |
 | Plugin/extension manager | `cs-plugins`/host API planned | Phase 8 |
 
-The first slice uses direct typed APIs (`ThermalSettings`/`ThermalResult`,
-`SignalLine`/`StepResponse`) rather than a generic engine trait. The broader
-contract below remains the target for higher-fidelity/external engines,
-persistence and reporting:
+The current slice uses direct typed APIs (`ThermalSettings`/`ThermalResult`,
+`SignalLine`/`StepResponse`, `ComponentInventory`, `OperatingProfile`,
+`LossEntry`, `LtspiceWaveform`) rather than a generic engine trait. The
+broader contract below remains the target for higher-fidelity/external
+engines, persistence and reporting:
 
 - `OperatingProfile` — reusable user input (voltages, load, frequency, ambient,
   cooling, duty/transient conditions) with units and provenance.
@@ -435,6 +475,11 @@ Adapters must not claim a result is valid beyond its model. See
    and lossless-microstrip results are intentionally narrow; keep their labels,
    assumptions and limits attached to every view and validate before extending
    them.
+9. **Component/topology intelligence is heuristic until schematic connectivity
+   is parsed.** Do not derive operating currents, switching activity or losses
+   from the topology hint automatically; the current hint is evidence for the
+   user to confirm. Datasheet content and a persistent component library/cache
+   are also still missing.
 
 ## 10. Related documents
 

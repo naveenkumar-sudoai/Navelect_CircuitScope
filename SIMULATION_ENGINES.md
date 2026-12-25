@@ -1,11 +1,13 @@
 # Simulation Engines — Research and Integration Plan
 
-> Research snapshot: **2026-12-24**, updated for the implemented first analysis
-> slice. `cs-analysis` now contains a first-party steady-state board-plane
-> thermal solver and a first-order microstrip/lossless-line signal-integrity
-> model. This file remains the technical and licensing assessment for future
-> higher-fidelity external engines, not legal advice. Re-check current upstream
-> versions, licenses and validation before shipping.
+> Research snapshot: **2026-12-24**, updated **2026-12-25** for the implemented
+> power-understanding/loss slice. `cs-analysis` now contains a first-party
+> steady-state board-plane thermal solver, a first-order microstrip/
+> lossless-line signal-integrity model, component reconciliation/provenance and
+> first-order component loss models with LTspice CSV import. This file remains
+> the technical and licensing assessment for future higher-fidelity external
+> engines, not legal advice. Re-check current upstream versions, licenses and
+> validation before shipping.
 
 ## 1. Principles
 
@@ -121,17 +123,21 @@ Reviewed: <https://github.com/Fanefo/kicad-thermal>.
 
 ### 3.3 Loss inputs
 
-Thermal cannot be meaningful without electrical loss inputs. The Phase 3 design
-must implement documented loss models with explicit data requirements:
+Thermal cannot be meaningful without electrical loss inputs. The current slice
+implements a first-order subset with explicit data requirements:
 
-- MOSFET conduction (`I²R` with temperature-aware `RDS(on)`) and switching
-  losses from datasheet/simulation conditions.
-- Diode conduction/reverse recovery.
-- Inductor copper (DCR/AC) and core loss.
-- Capacitor ESR loss.
-- Connector/PCB copper loss where geometry/current are known.
+- Implemented: MOSFET conduction (`Irms²·Rds(on)`) plus optional switching
+  energy and gate-drive terms; diode forward and optional reverse recovery;
+  inductor DCR; capacitor ESR; resistor I²R; manual loss; per-operating-profile
+  entries and LTspice V×I waveform averaging. Each entry records whether it is
+  manual, model-estimated or waveform-derived.
+- Still required: temperature-aware `RDS(on)`, inductor AC/core loss,
+  capacitor bias/frequency/temperature effects, connector/PCB copper loss,
+  MOSFET body-diode/reverse recovery, and temperature-dependent parameter
+  sweeps.
 - Each input must record datasheet, circuit simulation, user measurement or
-  user assumption.
+  user assumption. Missing optional terms are surfaced as partial results; no
+  rating current is invented.
 
 ## 4. Current distribution and return paths
 
@@ -209,10 +215,10 @@ EMI compliance.
 
 ## 7. Proposed orchestration contract
 
-The current first slice adds `cs-analysis` with direct typed APIs for the
-thermal and signal models. The broader normalized contract below remains the
-target for higher-fidelity external engines, progress/cancellation,
-persistence and reporting:
+The current slice adds `cs-analysis` with direct typed APIs for the thermal,
+signal, component-intelligence, operating-profile and loss models. The broader
+normalized contract below remains the target for higher-fidelity external
+engines, progress/cancellation, persistence and reporting:
 
 ```text
 OperatingProfile
@@ -293,7 +299,8 @@ No phase is “supported” merely because a solver exits with code 0.
 
 ## 9. What the current snapshot actually does
 
-The first analysis slice is active and has no external solver dependency:
+The current analysis/power slice is active and has no external solver
+dependency:
 
 - **Thermal:** a steady-state 2D finite-volume board-plane solver with
   top/bottom convection, stackup copper coverage, component/footprint heat-source
@@ -308,6 +315,14 @@ The first analysis slice is active and has no external solver dependency:
   coplanar coupling, conductor thickness/surface finish, dispersion,
   conductor/dielectric loss, branch/stub topology, crosstalk, eye diagrams and
   full-wave extraction are not implemented.
+- **Power project understanding and losses:** schematic symbols/properties and
+  BOM CSV/TSV/XLSX rows are reconciled with board footprints into a
+  provenance-labelled component inventory. Topology output is a component-mix
+  hypothesis requiring confirmation because schematic connectivity is not
+  parsed. Operating profiles and first-order component loss models feed a
+  loss-to-thermal action; LTspice text/CSV V×I assignment is supported.
+  Datasheet content, provider lookups, a persistent component DB and advanced
+  temperature-aware loss models are not implemented.
 - The current UI/CLI analyses are ordinary main-thread computations with typed
   errors and readiness blockers. The external-adapter contract, job
   progress/cancel, persistent run records and caches remain future work.

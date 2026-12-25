@@ -5,11 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "First-order thermal and signal-integrity analysis engines for Navelect CircuitScope"
+description = "First-order thermal, signal-integrity, component-intelligence and loss engines for Navelect CircuitScope"
 
 [dependencies]
 circuitscope-core = { path = "../cs-core" }
+csv.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 circuitscope-kicad = { path = "../cs-kicad" }
+tempfile = "3"

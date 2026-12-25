@@ -56,9 +56,25 @@ Remaining for a full Phase 1 close-out:
 
 ## Phase 2 — Component intelligence
 
-**Status: Planned**
+**Status: Partial — first inventory/provenance slice implemented (2026-12-25)**
 
-- Read `.kicad_sch` relationships and BOM CSV/TSV/XLSX data.
+Implemented:
+
+- Read placed `.kicad_sch` symbols/properties and BOM CSV/TSV/XLSX data.
+- Merge board footprints, schematic symbols and BOM rows by reference, retaining
+  source/evidence for identity fields, conflicts and missing fields.
+- Reference/metadata-based component classes and confidence; arbitrary
+  properties are preserved.
+- Component-mix power-topology hypotheses with explicit confirmation
+  requirement and evidence. Schematic connectivity is not reconstructed yet.
+- First Power Analysis workspace: inventory summary, topology hints, component
+  provenance detail, operating profiles, first-order component loss models,
+  LTspice CSV waveform import and loss-to-thermal handoff.
+
+Still to do:
+
+- Schematic connectivity/netlist extraction, then topology confirmation from
+  actual nets and circuit structure.
 - Provider-adapter interface for LCSC/JLCPCB, manufacturer sites, local
   datasheet/model libraries and user files.
 - Exact-part lookup first (MPN/LCSC), confidence/confirmation workflow when
@@ -68,7 +84,8 @@ Remaining for a full Phase 1 close-out:
 - Datasheet/characteristic extraction candidates; no silently invented values.
 - Missing-information panel that asks only for what an analysis needs.
 - SPICE model association and file metadata (not electrical simulation yet).
-- Offline reuse of previously fetched data.
+- Offline reuse of previously fetched data, saved component evidence and
+  persistence across sessions.
 
 Exit criteria:
 
@@ -80,7 +97,7 @@ Exit criteria:
 
 ## Phase 3 — Thermal analysis and electrical losses
 
-**Status: Partial — first in-house board-plane thermal slice implemented**
+**Status: Partial — board-plane thermal, operating profiles and first-order component losses implemented**
 
 Implemented in this slice:
 
@@ -91,13 +108,26 @@ Implemented in this slice:
 - 2D/3D thermal overlays, hotspot, numeric summary, warnings and assumptions;
 - CLI thermal options, deterministic solver tests and real-board checks.
 
+Implemented since the first thermal slice (2026-12-25):
+
+- per-session operating profiles (nominal/light/full/startup/worst-case names
+  with no invented electrical values) and per-profile component loss entries;
+- first-order loss models: MOSFET conduction plus optional switching/gate
+  drive, diode forward/recovery, inductor DCR, capacitor ESR, resistor I²R and
+  manual watt entry, with explicit partial-result warnings;
+- LTspice text/CSV waveform import, time/signal validation, signal metrics and
+  signed average V×I assignment to a selected component;
+- active-profile loss table and a loss-to-thermal action that replaces board
+  powers, sets ambient, switches to Thermal and solves;
+- Power Analysis workspace state/UI and deterministic parsing/model tests.
+
 Still to do:
 
-- Operating-condition profiles and topology confirmation (buck, boost,
-  buck-boost, 4-switch, flyback, etc.).
-- Loss models: MOSFET conduction/switching, diode, inductor copper/core,
-  capacitor ESR, connector/copper losses where inputs allow. Every value must
-  have formula/provenance.
+- Topology confirmation from schematic connectivity and automatic
+  operating-point/current derivation with explicit user confirmation.
+- Advanced loss models: temperature-dependent parameters, inductor AC/core
+  loss, capacitor bias/frequency effects, MOSFET body-diode/reverse recovery,
+  connector/copper losses. Every value must have formula/provenance.
 - Solver orchestration: readiness assessment, geometry/materials preparation,
   external solver process, progress/cancel, logs and reproducible runs.
 - Preferred thermal spike: KiTherm as an external GPL process adapter (or an
@@ -214,12 +244,15 @@ remain fully functional without it.
    explicitly narrow the supported format and user expectations.
 3. Split project data from workspace UI state before implementing project
    persistence.
-4. Begin Phase 2 with schematic net extraction and a BOM parser.
-5. Start an operating-profile + solver-adapter design spike with KiTherm, and
-   define the first validation cases before writing UI for results.
-6. Extend the current analysis slice: vertical/package thermal paths and
-   transient cases; inner-layer stripline and loss-aware signal integrity;
-   then current-density and EM through validated engines.
+4. Continue Phase 2 with schematic net extraction, datasheet content/provider
+   adapters and a persistent component database/cache.
+5. Persist operating profiles and loss entries; confirm topology from
+   connectivity; design the generic solver-adapter contract and run a KiTherm
+   feasibility spike with a validation case.
+6. Extend the current analysis slice: temperature-dependent loss models,
+   vertical/package thermal paths and transient cases; inner-layer stripline
+   and loss-aware signal integrity; then current-density and EM through
+   validated engines.
 
 ## Cross-cutting definition of done
 

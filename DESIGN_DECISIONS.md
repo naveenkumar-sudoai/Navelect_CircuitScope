@@ -290,6 +290,42 @@ with a warning, not a validated interconnect model. Future lossy/stripline/
 full-wave work must keep the explicit-model boundaries and add independent
 validation.
 
+## ADR-0016 — Power-component intelligence and first-order loss-to-thermal handoff
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** The product needs to move from board geometry to power-electronics
+understanding: identify parts, operating conditions and component losses, then
+feed a coherent case into thermal analysis. Full schematic connectivity,
+datasheet retrieval and a persistent component database are not available in
+this slice, so a component/class/topology claim can easily overstate what is
+known. The implementation must stay useful offline and must not invent rated
+currents, datasheet parameters or topology.
+
+**Decision:** Add schematic symbol/property import and CSV/TSV/XLSX BOM import
+to `cs-kicad`; reconcile those sources with board footprints in `cs-analysis`
+by reference with field-level provenance, conflict/missing warnings and
+classification confidence. Emit power-topology hypotheses only from component
+mix/metadata, label them as requiring confirmation, and do not derive currents
+or losses from them. Add session-only operating profiles whose electrical
+values start empty, first-order component loss models with explicit
+manual/model/LTspice source labels and partial-result warnings, LTspice
+text/CSV parsing with signed trapezoidal average V×I, and a Power Analysis
+workspace. The loss-to-thermal action replaces all board-part thermal powers
+and ambient with one selected profile's mapped losses, switches to Thermal and
+solves; unmapped entries are reported, not silently dropped. Keep external
+solvers out of this slice.
+
+**Consequences:** Users get immediate, inspectable, offline project
+understanding and a reproducible loss-to-thermal path without new engine
+licensing. Because connectivity is absent, topology hints and component
+classes must remain visibly heuristic until schematic-net extraction is
+implemented; BOM discovery is root-only and profiles/loss entries are not
+persisted. Later datasheet/provider work must preserve per-field provenance
+and confirmation rules, and later connectivity work should replace the
+component-mix topology heuristics rather than silently reinterpreting them.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose
@@ -327,3 +363,9 @@ validation.
   must stay offline and self-contained.
 - **Bundling solvers/GPL binaries by default**: rejected pending a deliberate
   licensing decision.
+- **Treating component-mix topology or reference-prefix classes as a confirmed
+  netlist**: rejected; without schematic connectivity they remain labelled
+  heuristics that require confirmation.
+- **Inferring operating currents/losses from component ratings or silently
+  overwriting conflicting BOM/schematic/board values**: rejected; missing
+  inputs stay missing, and conflicts retain their sources.

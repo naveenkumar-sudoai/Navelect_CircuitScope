@@ -1,6 +1,6 @@
 # Dependencies
 
-> Snapshot 2026-12-24. The exact resolved graph is in `Cargo.lock`.
+> Snapshot 2026-12-25. The exact resolved graph is in `Cargo.lock`.
 > `cargo tree` and `cargo metadata --format-version 1` are authoritative.
 
 ## 1. Direct Rust dependencies
@@ -15,6 +15,8 @@
 
 | Crate | Version | License | Purpose |
 |---|---:|---|---|
+| `csv` | 1.4.0 | Unlicense OR MIT | CSV/TSV BOM parsing with delimiter handling |
+| `calamine` | 0.41.0 | MIT | XLSX/XLSM/XLS/ODS BOM workbook parsing |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 | Validate/read `.kicad_pro` metadata safely |
 | `thiserror` | 2.0.24 | MIT OR Apache-2.0 | Import/project error types |
 | `tempfile` (dev) | 3.27.0 | MIT OR Apache-2.0 | Temporary project fixtures in tests |
@@ -23,10 +25,14 @@
 
 | Crate | Version | License | Purpose |
 |---|---:|---|---|
-| `thiserror` | 2.0.24 | MIT OR Apache-2.0 | Thermal/signal readiness and geometry errors |
+| `csv` | 1.4.0 | Unlicense OR MIT | LTspice CSV/TSV waveform import |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 | Operating-profile/loss-entry serialization |
+| `thiserror` | 2.0.24 | MIT OR Apache-2.0 | Thermal/signal/power readiness and geometry errors |
+| `tempfile` (dev) | 3.27.0 | MIT OR Apache-2.0 | Temporary test fixtures |
 
 Workspace-local dependency: `circuitscope-core`.
-Dev dependency: `circuitscope-kicad` (deterministic board fixtures).
+Dev dependencies: `circuitscope-kicad` (deterministic board fixtures) and
+`tempfile`.
 
 The crate is first-party analysis code. It does not bind or link an external
 solver or its file formats.

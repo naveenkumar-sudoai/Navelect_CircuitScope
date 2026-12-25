@@ -163,7 +163,7 @@ fn welcome_copy(ui: &mut Ui, width: f32, status: WelcomeStatus<'_>) -> Option<We
                 badge(ui, "ANALYSIS PREVIEW", theme::ACCENT);
                 ui.label(
                     RichText::new(
-                        "Import + 2D/3D + first-order thermal/SI. Full-physics solvers are next.",
+                        "Import + 2D/3D + thermal/SI + power losses. Full-physics solvers are next.",
                     )
                     .font(FontId::new(10.5, egui::FontFamily::Proportional))
                     .color(theme::TEXT_MUTED),

@@ -33,21 +33,27 @@ changing architecture or adding a dependency.
 - Keep `cs-core` UI-independent. Keep solver-specific I/O outside `cs-core` and
   out of the `Document` model.
 - Preserve provenance categories (file value, computed geometry, visual
-  estimate, solver input/output, measured, user assumption).
+  estimate, solver input/output, measured, user assumption, component source
+  (board/schematic/BOM), loss source (manual/model/LTspice)).
 - Import the actual geometry. Do not draw invented traces/copper.
 - Unknown or approximated constructs must produce a visible finding/diagnostic.
 - Do not copy code from KiCad, GPL/AGPL solvers or other incompatible projects.
 - Do not commit user boards, datasheets, proprietary screenshots or fetched
   third-party assets without the right to redistribute them.
+- Component classes/topology hints are not schematic connectivity. Keep their
+  evidence/confidence and confirmation requirement visible; never derive
+  currents or losses from a topology hint automatically.
+- Missing optional loss inputs must remain missing/partial, not silently zero;
+  never substitute a component rating for an operating current.
 
 ## Repository conventions
 
 ```text
 crates/cs-core    domain model, geometry, validation (no UI)
-crates/cs-kicad   parser, importer, project resolution
-crates/cs-analysis first-order thermal/signal engines and validation (no UI)
+crates/cs-kicad   parser, board/schematic/BOM importer, project resolution
+crates/cs-analysis thermal, signal, component-intelligence and loss engines (no UI)
 crates/cs-app     application, renderers, UI; binary `circuitscope`
-fixtures/         deterministic synthetic test boards
+fixtures/         deterministic synthetic boards, BOM workbooks and waveform files
 docs/             research, validation, images
 packaging/        desktop entry
 scripts/          developer/install helpers
@@ -100,6 +106,22 @@ cargo run --release -- board.kicad_pcb --view 3d --scene stack \
   --screenshot artifacts/stack.png --width 1440 --height 900
 ```
 
+## Component-intelligence and loss-workflow changes
+
+- Import only real schematic/BOM fields and preserve each field's source and
+  detail. Conflicts must remain visible; do not silently overwrite a board/
+  schematic value with a BOM value.
+- Any new component class or topology heuristic needs its evidence/confidence,
+  a confirmation requirement and deterministic tests. Do not describe it as
+  schematic connectivity until a netlist extractor exists.
+- Any new loss model needs its formula, required inputs, analytic tests,
+  negative-input handling, completeness/partial-result flags and a visible
+  source label. Unmodelled terms must be reported, not silently assumed zero.
+- Add small synthetic BOM/workbook/waveform fixtures for parser behavior.
+  Provider/datasheet network work must be optional and provenance-preserving.
+- Keep the Power Analysis UI limitations text in sync with the implemented
+  slice.
+
 ## Solver/engine and analysis contributions
 
 A solver adapter or a first-party analysis model is incomplete unless:
@@ -124,8 +146,8 @@ Required before proposing a change:
 
 ```bash
 cargo fmt --all -- --check
-cargo check --workspace
-cargo test --workspace
+cargo check --workspace --locked
+cargo test --workspace --locked
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 

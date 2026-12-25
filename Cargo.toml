@@ -16,6 +16,8 @@ authors = ["Navelect"]
 
 [workspace.dependencies]
 bytemuck = { version = "1.25", features = ["derive"] }
+calamine = "0.41"
+csv = "1.4"
 earcutr = "0.5"
 eframe = "0.38.1"
 glam = "0.34"

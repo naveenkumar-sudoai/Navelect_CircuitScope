@@ -43,6 +43,7 @@ pub struct LaunchOptions {
     pub solve_thermal: bool,
     pub analysis_mode: Option<AnalysisMode>,
     pub analyze_signal: bool,
+    pub waveform: Option<PathBuf>,
 }
 
 enum LoadState {
@@ -94,6 +95,7 @@ pub struct CircuitScopeApp {
     initial_solve_thermal: bool,
     initial_analysis_mode: Option<AnalysisMode>,
     initial_analyze_signal: bool,
+    initial_waveform: Option<PathBuf>,
     initial_display_pending: bool,
     frame_index: u64,
 }
@@ -125,7 +127,8 @@ impl CircuitScopeApp {
             || options.grid_mm.is_some()
             || options.solve_thermal
             || options.analysis_mode.is_some()
-            || options.analyze_signal;
+            || options.analyze_signal
+            || options.waveform.is_some();
         let mut app = Self {
             document: None,
             view_mode: options.view,
@@ -149,6 +152,7 @@ impl CircuitScopeApp {
             initial_solve_thermal: options.solve_thermal,
             initial_analysis_mode: options.analysis_mode,
             initial_analyze_signal: options.analyze_signal,
+            initial_waveform: options.waveform,
             initial_display_pending,
             frame_index: 0,
         };
@@ -293,6 +297,15 @@ impl CircuitScopeApp {
                         document.analysis.mode = AnalysisMode::SignalIntegrity;
                         document.run_signal_analysis();
                     }
+                    if let Some(path) = self.initial_waveform.clone() {
+                        document.analysis.mode = AnalysisMode::Power;
+                        if let Err(error) = document.analysis.power.load_waveform(&path) {
+                            launch_errors.push(format!(
+                                "Waveform `{}` could not be loaded: {error}",
+                                path.display()
+                            ));
+                        }
+                    }
                     self.initial_display_pending = false;
                 }
                 if apply_initial {
@@ -302,7 +315,8 @@ impl CircuitScopeApp {
                         || self.initial_grid_mm.is_some()
                         || self.initial_solve_thermal
                         || self.initial_analysis_mode.is_some()
-                        || self.initial_analyze_signal;
+                        || self.initial_analyze_signal
+                        || self.initial_waveform.is_some();
                     self.left_tab = self.initial_tab.unwrap_or(if analysis_flags {
                         LeftTab::Analysis
                     } else {

@@ -3,10 +3,11 @@
 //! The UI only orchestrates; physics lives in `circuitscope-analysis`.
 
 use circuitscope_analysis::{ThermalResult, ThermalSettings, assess_thermal, solve_thermal};
-use circuitscope_core::{Board, ItemRef};
+use circuitscope_core::{Board, ItemRef, LoadedProject};
 use eframe::egui::{self, Align, Button, Color32, FontId, Layout, RichText, Stroke, Ui, vec2};
 
 use crate::document::Document;
+use crate::power_ui::PowerAnalysisState;
 use crate::signal_ui::SignalIntegrityState;
 use crate::theme;
 use crate::widgets::{badge, secondary_button, section_label, text_dim, toggle_button};
@@ -15,6 +16,7 @@ use crate::widgets::{badge, secondary_button, section_label, text_dim, toggle_bu
 pub enum AnalysisMode {
     Thermal,
     SignalIntegrity,
+    Power,
 }
 
 #[derive(Debug, Clone)]
@@ -26,18 +28,20 @@ pub struct AnalysisState {
     pub thermal_error: Option<String>,
     pub thermal_overlay: bool,
     pub si: SignalIntegrityState,
+    pub power: PowerAnalysisState,
 }
 
 impl AnalysisState {
-    pub fn new(board: &Board) -> Self {
+    pub fn new(project: &LoadedProject) -> Self {
         Self {
             mode: AnalysisMode::Thermal,
             thermal_settings: ThermalSettings::default(),
-            thermal_powers_w: vec![0.0; board.footprints.len()],
+            thermal_powers_w: vec![0.0; project.board.footprints.len()],
             thermal_result: None,
             thermal_error: None,
             thermal_overlay: true,
             si: SignalIntegrityState::default(),
+            power: PowerAnalysisState::new(project),
         }
     }
 
@@ -80,12 +84,39 @@ impl Document {
         }
         self.scene_dirty = true;
     }
+
+    pub fn apply_power_losses_to_thermal(&mut self) {
+        let applied = {
+            let board = &self.project.board;
+            let analysis = &mut self.analysis;
+            match analysis.power.apply_to_thermal(
+                board,
+                &mut analysis.thermal_powers_w,
+                &mut analysis.thermal_settings,
+            ) {
+                Ok(report) => {
+                    analysis.power.last_apply = Some(report);
+                    analysis.power.apply_error = None;
+                    analysis.mode = AnalysisMode::Thermal;
+                    true
+                }
+                Err(error) => {
+                    analysis.power.apply_error = Some(error);
+                    false
+                }
+            }
+        };
+        if applied {
+            self.solve_thermal_analysis();
+        }
+    }
 }
 
 #[derive(Default)]
 struct PanelOutcome {
     solve: bool,
     analyze_signal: bool,
+    apply_power_thermal: bool,
     dirty_scene: bool,
 }
 
@@ -116,6 +147,9 @@ pub fn show(ui: &mut Ui, document: &mut Document, query: &mut String) {
     if outcome.analyze_signal {
         document.run_signal_analysis();
     }
+    if outcome.apply_power_thermal {
+        document.apply_power_losses_to_thermal();
+    }
 }
 
 fn analysis_panel(
@@ -142,6 +176,9 @@ fn analysis_panel(
             if toggle_button(ui, "Thermal", analysis.mode == AnalysisMode::Thermal).clicked() {
                 analysis.mode = AnalysisMode::Thermal;
             }
+            if toggle_button(ui, "Power", analysis.mode == AnalysisMode::Power).clicked() {
+                analysis.mode = AnalysisMode::Power;
+            }
         });
     });
     if analysis.mode != mode_before {
@@ -161,6 +198,10 @@ fn analysis_panel(
         AnalysisMode::SignalIntegrity => {
             outcome.analyze_signal =
                 crate::signal_ui::show(ui, board, &mut analysis.si, selected_net);
+        }
+        AnalysisMode::Power => {
+            let power = crate::power_ui::show(ui, board, &mut analysis.power, selected_footprint);
+            outcome.apply_power_thermal |= power.apply_thermal;
         }
     }
     outcome
@@ -609,5 +650,28 @@ mod tests {
         assert!(document.analysis.visible_thermal().is_some());
         document.analysis.thermal_overlay = false;
         assert!(document.analysis.visible_thermal().is_none());
+    }
+
+    #[test]
+    fn applying_power_losses_switches_to_thermal_and_solves() {
+        let mut document = fixture_document();
+        let target = document
+            .project
+            .board
+            .footprints
+            .iter()
+            .position(|footprint| footprint.reference == "R1")
+            .expect("fixture has R1");
+        document.analysis.thermal_settings.grid_mm = 1.0;
+        document.analysis.thermal_settings.convection_w_m2k = 20.0;
+        document.analysis.power.losses[0].insert(
+            "R1".to_owned(),
+            circuitscope_analysis::LossEntry::manual(0.25),
+        );
+        document.apply_power_losses_to_thermal();
+        assert_eq!(document.analysis.mode, AnalysisMode::Thermal);
+        assert!((document.analysis.thermal_powers_w[target] - 0.25).abs() < 1.0e-12);
+        assert!(document.analysis.thermal_result.is_some());
+        assert!(document.analysis.power.last_apply.is_some());
     }
 }

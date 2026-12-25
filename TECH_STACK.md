@@ -1,7 +1,8 @@
 # Technology Stack
 
-> Decision date: 2026-12-24. Versions are the resolved workspace versions at
-> that date. Re-run `cargo tree`/`cargo metadata` when updating.
+> Decision date: 2026-12-24; dependency refresh 2026-12-25. Versions are the
+> resolved workspace versions at that date. Re-run `cargo tree`/`cargo metadata`
+> when updating.
 
 ## 1. Summary
 
@@ -14,9 +15,10 @@
 | 3D math | `glam` 0.34.4 | Fast, well-tested camera/projection maths |
 | Triangulation | `earcutr` 0.5.0 | ISC-licensed polygon-with-holes triangulation |
 | Parsing | Own KiCad S-expression reader | No KiCad install, no GUI dependency, explicit diagnostics and unknown-node tolerance |
+| BOM parsing | `csv` 1.4 + `calamine` 0.41 | Mature CSV and spreadsheet readers; no spreadsheet application needed |
 | File dialogs | `rfd` 0.15.4 | Native file/folder picker on Linux/macOS/Windows |
 | Screenshots | `image` + egui viewport screenshot | QA verification without platform-specific screen capture |
-| Analysis policy | First-party `cs-analysis` crate for first-order thermal/SI; external adapters for full 3D/CFD/EM | Own models are testable and offline; restrictive external solvers stay isolated and optional |
+| Analysis policy | First-party `cs-analysis` crate for first-order thermal/SI, component intelligence and losses; external adapters for full 3D/CFD/EM | Own models are testable and offline; restrictive external solvers stay isolated and optional |
 
 ## 2. Desktop framework evaluation
 
@@ -134,6 +136,8 @@ later if they mature. We do not copy or depend on their code today.
 | `ashpd` (transitive via rfd) | 0.11.1 | MIT |
 | `serde` | 1.0.230 | MIT OR Apache-2.0 |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 |
+| `csv` | 1.4.0 | Unlicense OR MIT |
+| `calamine` | 0.41.0 | MIT |
 | `thiserror` | 2.0.24 (and 1.0.69 transitively) | MIT OR Apache-2.0 |
 | `bytemuck` | 1.25.2 | Zlib OR Apache-2.0 OR MIT |
 | `image` | 0.25.10 | MIT OR Apache-2.0 |
@@ -194,7 +198,7 @@ risk first step than embedding all of VTK into the desktop binary.
 
 ## 7. Cross-platform and packaging status
 
-- Development/verification: Fedora 44, Wayland/X11, Rust 1.100.1.
+- Development/verification: Fedora 44, Wayland/X11, Rust stable 1.101.0.
 - Code uses portable Rust plus wgpu/rfd; no OS-specific APIs in the domain or
   rendering logic.
 - A desktop entry and local install script are supplied for Linux.

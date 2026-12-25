@@ -75,7 +75,7 @@ impl Document {
         view2d.request_fit();
         let mut view3d = View3D::default();
         view3d.request_fit();
-        let analysis = AnalysisState::new(&project.board);
+        let analysis = AnalysisState::new(&project);
         Self {
             project,
             layers,
