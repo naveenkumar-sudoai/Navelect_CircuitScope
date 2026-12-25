@@ -8,7 +8,8 @@
 > ideal-CCM operating-point estimation, loss models and LTspice waveform
 > normalization. An optional `cs-engines` adapter runs real headless KiTherm
 > 3D thermal cases via Gmsh and KiTherm's own solver. General CFD/EM and other
-> external engines remain planned. Last reviewed 2026-12-25.
+> external engines remain planned; a FastHenry U-loop adapter and RLC
+> switching-ringing model are integrated. Last reviewed 2026-12-25.
 
 ## 1. System overview
 
@@ -34,12 +35,12 @@ tested without starting a window.
                                  │
                                  ├──────────────► cs-analysis
                                  │               thermal + microstrip SI + DC current
-                                 │               + connectivity/topology/loss engines
+                                 │               + connectivity/topology/loss/RLC engines
                                  │               (no UI, first-party models)
                                  │
                                  ├──────────────► cs-engines
                                  │               optional external-process adapters
-                                 │               (KiTherm 3D thermal)
+                                 │               (KiTherm 3D thermal, FastHenry loop)
                                  │
                                  ▼
   ┌────────────────────────── cs-app ─────────────────────────────┐
@@ -55,7 +56,8 @@ tested without starting a window.
 
 No network or AI provider is required. Core inspection and first-party
 analysis need no external process; optional connectivity uses KiCad's
-`kicad-cli` and optional higher-fidelity 3D thermal uses KiTherm.
+`kicad-cli`, optional higher-fidelity 3D thermal uses KiTherm, and the
+Switching & EM loop tool uses an installed FastHenry2.
 
 ## 2. Crate map
 
@@ -188,6 +190,10 @@ The current slice contains:
   Jacobi-preconditioned sparse Laplacian. Exposes `CurrentRequest`,
   `CurrentSettings`, `CurrentResult`, `CurrentError`, terminal-pad discovery
   and explicit analytic/readiness limits.
+- `switching` — lumped series R-L-C voltage-step metrics (damping ratio,
+  natural/ringing frequency, overshoot, peak and settling time), with explicit
+  zero-initial-condition and lumped-model assumptions. It consumes loop R/L
+  from FastHenry or user inputs and requires a user-supplied capacitance.
 - `signal` — selected-net outer-layer microstrip extraction from stackup
   dielectric thickness/permittivity, nearest inward reference-plane coverage
   checks and the classic zero-thickness microstrip equations. A lossless
@@ -232,6 +238,10 @@ physics of their own:
   baseline case, and parses `results.json`/`fem_stats.json` into
   `KithermResult` with tool/solver/mesh provenance, source temperatures and
   warnings. Temporary meshes are discarded.
+- `fasthenry` — probes the installed `fasthenry` executable, builds a
+  U-shaped rectangular loop deck from user dimensions/cross-section and parses
+  `Zc.mat` for port R/X/L. It does not yet map actual board copper or
+  component bodies into a deck.
 
 External binaries and their licenses are not bundled. Missing tools, solver
 setup problems and process failures become explicit errors; the adapter never
@@ -246,8 +256,9 @@ Application modules:
 |---|---|
 | `app.rs` | eframe application, load/dialog jobs, top/status chrome, keyboard shortcuts, screenshot mode, selection spec resolution |
 | `document.rs` | Open project workspace state: layer visibility, selection, net highlight, measurement, cameras, cached render data, current GPU scene |
-| `analysis.rs` | Analysis mode/thermal/current state, thermal readiness and solve dispatch, overlay gating, KiTherm external-run state/background polling/result panel, power-state ownership/dispatch |
+| `analysis.rs` | Analysis workspace mode selector/state, thermal readiness and solve dispatch, overlay gating, KiTherm/FastHenry background state, power/current/switching state ownership |
 | `pi_ui.rs` | Power Integrity workspace: net/pad selection, current/grid/material controls, background DC solve, stale-result handling, result/terminal/layer tables and overlay-layer controls |
+| `switching_ui.rs` | Switching & EM workspace: FastHenry U-loop controls/readiness/background solve, RLC overshoot inputs/results and explicit coupling/EM gaps |
 | `signal_ui.rs` | Selected-net signal state, microstrip extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
 | `power_ui.rs` | Power project-summary/netlist counts, connectivity-backed topology evidence, component/provenance/pin-net inspection, operating profiles/operating-point estimate, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
@@ -282,7 +293,7 @@ Application modules:
 - `AnalysisState` (thermal settings/powers/result, SI state and the active
   analysis mode, component inventory, operating profiles and loss entries,
   Power Integrity net/terminals/settings/background receiver/result, KiTherm
-  environment/background receiver/result),
+  environment/background receiver/result, Switching & EM FastHenry/RLC state),
 - a cached `Arc<GpuScene>` and a dirty flag.
 
 `Document::ensure_scene` rebuilds the CPU scene when 3D layer visibility, net
@@ -404,6 +415,8 @@ and permits future result volumes/meshes to reuse the same path.
   request/result channel. The PI panel polls it, discards results whose
   request no longer matches the current inputs, and repaints while running.
   Cancellation and multi-terminal UI operation are future work.
+- FastHenry U-loop runs use the same background-thread/stale-request pattern;
+  the RLC calculation is cheap and synchronous.
 
 There is no async runtime or network client in the core path.
 
@@ -484,12 +497,12 @@ exist today: `cs-core`, `cs-kicad`, `cs-analysis` and `cs-app`.
 | Electrical analysis | `cs-analysis` | partial (ideal lossless transmission line, ideal-CCM currents and first-order component losses; no circuit simulator) |
 | Thermal analysis | `cs-analysis` (board plane) + `cs-engines`/KiTherm (3D) | partial (steady-state 2D board plane plus optional KiTherm 3D source/package runs; no Elmer selection, airflow or transient) |
 | Current/return path | `cs-analysis::current` | partial (selected-net DC sheet-current with stackup/via barrels, one source/sink in UI/CLI and a 2D overlay; no AC/skin/3D) |
-| Parasitic extraction | `cs-parasitics` planned | Phase 5 |
+| Parasitic extraction | `cs-engines`/FastHenry loop + `cs-analysis::switching` | partial (user-entered U-loop R/L and lumped RLC; no board-copper mapping, FasterCap or coupling) |
 | Electromagnetic analysis | `cs-em` planned | Phase 6 |
-| Simulation orchestration | `cs-analysis` direct calls + `cs-engines` external adapter | partial (direct thermal/SI/loss-to-thermal calls, a background DC-current run and a background KiTherm run; no generic job/cancel interface) |
+| Simulation orchestration | `cs-analysis` direct calls + `cs-engines` external adapters | partial (direct thermal/SI/loss-to-thermal calls, background DC-current, FastHenry and KiTherm runs; no generic job/cancel interface) |
 | 2D renderer | `cs-app::view2d` | present |
 | 3D renderer | `cs-app::view3d` + `renderer3d` + `scene` | present |
-| Result processing | `cs-analysis` types + `cs-app` views; `cs-results` future | partial (in-memory thermal/SI/power results; no persistence/cache) |
+| Result processing | `cs-analysis` types + `cs-app` views; `cs-results` future | partial (in-memory thermal/SI/power/current/RLC results; no persistence/cache) |
 | Report generation | `cs-report` planned | Phase 7 |
 | Local project DB | `cs-store` planned | Phase 2/3 |
 | Optional AI | `cs-ai` optional planned | Phase 8 |
@@ -560,6 +573,12 @@ Adapters must not claim a result is valid beyond its model. See
     excluded, and skin/proximity/inductive/transient effects are absent. It is
     useful for comparing copper paths, drops and sharing, but must be labelled a
     first-order DC model. Only a 2D selected-layer density overlay exists.
+12. **The FastHenry integration is a user-entered loop tool, not board
+    extraction.** Actual traces/zones/vias and component bodies are not mapped.
+    FastHenry's upstream license file is missing (Nixpkgs treats it as
+    LGPL-2.0-only), so it remains external. FasterCap/openEMS are absent, no
+    capacitance, coupling or full-wave solver is available, and the RLC model
+    is lumped with user-supplied capacitance.
 
 ## 10. Related documents
 

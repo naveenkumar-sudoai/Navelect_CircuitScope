@@ -11,6 +11,7 @@ pub mod operating_point;
 pub mod power;
 pub mod power_stage;
 pub mod signal;
+pub mod switching;
 pub mod thermal;
 
 pub use components::{
@@ -39,6 +40,9 @@ pub use power_stage::{
 pub use signal::{
     LineKind, MicrostripParameters, SignalError, SignalLine, StepResponse, Termination,
     extract_microstrip, microstrip_parameters, net_layer_lengths, simulate_step_response,
+};
+pub use switching::{
+    RlcError, RlcResponseKind, RlcStepResponse, RlcStepSettings, series_rlc_step_response,
 };
 pub use thermal::{
     ThermalAssessment, ThermalError, ThermalResult, ThermalSettings, assess_thermal, solve_thermal,

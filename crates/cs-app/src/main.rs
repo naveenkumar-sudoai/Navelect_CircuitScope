@@ -43,7 +43,7 @@ OPTIONS:
                             Per-surface convection coefficient (default 10)
         --grid <MM>         Thermal grid cell size (default 0.5 mm)
         --solve-thermal     Run the board-level steady-state thermal solver
-        --analysis <thermal|signal|power|pi>
+        --analysis <thermal|signal|power|pi|switching>
                             Initial simulation mode
         --vin <V>           Power-stage input voltage
         --vout <V>          Power-stage output voltage
@@ -327,9 +327,10 @@ fn parse_args(arguments: impl Iterator<Item = String>) -> Result<CliOptions, Str
                     "signal" | "si" => AnalysisMode::SignalIntegrity,
                     "power" => AnalysisMode::Power,
                     "pi" | "current" | "power-integrity" => AnalysisMode::PowerIntegrity,
+                    "switch" | "switching" | "em" | "switching-em" => AnalysisMode::Switching,
                     other => {
                         return Err(format!(
-                            "unknown analysis '{other}'; expected 'thermal', 'signal', 'power' or 'pi'"
+                            "unknown analysis '{other}'; expected 'thermal', 'signal', 'power', 'pi' or 'switching'"
                         ));
                     }
                 });
@@ -651,6 +652,18 @@ mod tests {
         assert!(options.current_startup.solve);
         assert!(parse(&["board.kicad_pcb", "--current-a", "0"]).is_err());
         assert!(parse(&["board.kicad_pcb", "--current-grid", "0"]).is_err());
+    }
+
+    #[test]
+    fn parses_switching_analysis_mode() {
+        let options = parse(&["board.kicad_pcb", "--analysis", "switching"]).unwrap();
+        assert_eq!(options.analysis_mode, Some(AnalysisMode::Switching));
+        assert_eq!(
+            parse(&["board.kicad_pcb", "--analysis", "em"])
+                .unwrap()
+                .analysis_mode,
+            Some(AnalysisMode::Switching)
+        );
     }
 
     #[test]

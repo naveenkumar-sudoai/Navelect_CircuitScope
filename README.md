@@ -10,7 +10,7 @@ decoration.
 
 ![Navelect CircuitScope welcome screen](docs/images/welcome.png)
 
-> **Power-analysis and current-distribution preview (0.1.0).** Import, structural validation, 2D/3D
+> **Power-analysis, current-distribution and switching-loop preview (0.1.0).** Import, structural validation, 2D/3D
 > visualisation, board-plane thermal, first-order signal integrity and a power
 > project-understanding/loss workflow are implemented. The power slice reads
 > schematic symbols and BOM tables (CSV/TSV/XLSX), extracts KiCad schematic
@@ -20,6 +20,10 @@ decoration.
 > resulting losses into the thermal solver. A Power Integrity workspace
 > computes steady-state DC current distribution, voltage drop and copper loss
 > from actual net copper and stackup, with a per-layer current-density overlay.
+> A Switching & EM workspace runs FastHenry for a user-defined loop geometry and
+> turns its R/L plus a user capacitance into lumped RLC overshoot/ringing
+> metrics. Coupling, FasterCap, openEMS and board-derived FastHenry extraction
+> are not implemented.
 > An optional KiTherm adapter can
 > run a real 3D Gmsh/SPARTA-or-SciPy board/package thermal case. It is not a
 > full circuit simulator, datasheet/provider extraction system, CFD/EM suite
@@ -84,6 +88,13 @@ decoration.
   tracks, pads, filled zones and vias. It reports source/sink terminal
   voltages, equivalent resistance, in-plane and barrel copper loss, per-layer
   current-density maxima and a selectable 2D current-density overlay.
+- **Switching & EM (FastHenry loop + RLC ringing)** — a new workspace can run
+  the installed FastHenry2 executable on a user-defined rectangular U-loop and
+  report port resistance/inductance, conductor sizes and mesh provenance. The
+  loop R/L can populate a series RLC step model that reports damping ratio,
+  ringing frequency, overshoot, peak voltage and settling time. The loop
+  geometry is user-entered and is not mapped from board copper; capacitance is
+  also user-supplied.
 - **LTspice waveform workflow** — import LTspice text/CSV exports, choose the
   time-aligned voltage and current signals, inspect sample count/time window
   and RMS current, and assign the signed average V×I dissipation to a selected
@@ -157,6 +168,15 @@ decoration.
   holes are not removed from in-plane pad/via copper; vertical barrels use the
   configured plating thickness. The 2D view can show one selected-layer
   current-density overlay; the 3D scene does not render current density yet.
+- **Switching/EM scope** — FastHenry is invoked as an optional external binary
+  for a user-entered rectangular U-loop only. Actual board tracks/zones,
+  component bodies and source/component internal paths are not mapped into the
+  deck. FasterCap and openEMS are not installed or integrated, so capacitance
+  extraction, aggressor/victim coupling and full-wave EM are not available. The
+  RLC step model is lumped, uses zero initial conditions, and requires a
+  user-supplied capacitance; it is not a switch/device simulation. FastHenry's
+  upstream repository lacks a top-level license file (Nixpkgs treats it as
+  LGPL-2.0-only), so it remains an external, unbundled tool.
 - **KiTherm adapter scope** — external KiTherm runs use a temporary copy,
   default KiTherm mesh/material/package settings, mapped powers/ambient/h and
   the installed solver (SPARTA or SciPy through KiTherm). Elmer selection,
@@ -224,7 +244,7 @@ circuitscope [PROJECT] [OPTIONS]
       --convection <W/M2K>   per-surface convection coefficient (default 10)
       --grid <MM>            thermal grid cell size (default 0.5 mm)
       --solve-thermal        run the board-level steady-state thermal solver
-      --analysis <thermal|signal|power|pi>
+      --analysis <thermal|signal|power|pi|switching>
                              initial simulation mode
       --vin <V>              power-stage input voltage
       --vout <V>             power-stage output voltage
@@ -271,6 +291,9 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --analysis pi \
   --current-net GND --current-source J2:1 --current-sink C1:2 \
   --current-a 0.1 --current-grid 0.25 --solve-current
 
+# Open the Switching & EM workspace (FastHenry loop + RLC)
+circuitscope board.kicad_pcb --view 2d --panel analysis --analysis switching
+
 # Four-switch operating-point estimate (also selects a schematic-only part)
 circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
   --vin 24 --vout 12 --iout 5 --fsw 100000 --power-component Q1
@@ -281,8 +304,8 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
 ```text
 cs-core      UI-independent board model, units, validation findings
 cs-kicad     S-expression reader + board/schematic/BOM import + KiCad netlist extraction
-cs-analysis  thermal, SI, DC current distribution, connectivity/topology, operating-point and loss engines (no UI)
-cs-engines   optional external-process adapters (currently KiTherm 3D thermal)
+cs-analysis  thermal, SI, DC current, RLC, connectivity/topology, operating-point and loss engines (no UI)
+cs-engines   optional external-process adapters (KiTherm 3D thermal, FastHenry loop)
 cs-app       eframe/egui workbench, 2D canvas, wgpu 3D renderer, inspector
 ```
 
@@ -345,6 +368,13 @@ current/grid, it reports 13,471 nodes, 4.374 mΩ, 437 µV drop, 44 µW loss
 3.86 A/mm² peak barrel/via density. The analytic straight-trace and
 through-via tests check the resistance, loss and current-density equations.
 
+The FastHenry loop adapter was validated on a 10 × 5 mm U-loop with 0.2 mm ×
+0.035 mm copper at 1 MHz (2 width × 1 thickness filaments): it returned
+0.061577 Ω and 20.753 nH, with the resistance matching the 25 mm conductor's
+analytic DC value. The RLC tests cover underdamped, critically damped and
+overdamped cases; e.g. 100 nH / 1 Ω / 1 nF / 1 V gives ζ = 0.05, a 15.92 MHz
+natural frequency, 85.45 % overshoot and 1.85447 V peak.
+
 The rotation and back-side placement convention was verified by checking that
 imported pad centres land near same-net track endpoints/vias across real
 boards: 74.3 %, 66.8 % and 90.3 % of the testable pad centres respectively.
@@ -372,16 +402,20 @@ CIRCUITSCOPE_CURRENT_TEST_SINK_REF=C1 \
 CIRCUITSCOPE_CURRENT_TEST_SINK_PAD=1 \
   cargo test -p circuitscope-analysis \
   current::tests::optional_external_current_board -- --nocapture
+
+CIRCUITSCOPE_FASTHENRY_TEST=1 \
+  cargo test -p circuitscope-engines fasthenry::tests::optional_external_fasthenry_loop -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **109 tests**, all passing. The suite now covers
+At the 0.1.0 snapshot this is **120 tests**, all passing. The suite now covers
 analytical thermal balance, microstrip/reflection waveforms, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform
 normalization, analytic and real-board DC current distribution, a real
-headless KiTherm 3D thermal path and the loss-to-thermal workflow in addition
-to the foundation tests. With Rust 1.101.0,
+FastHenry loop extraction, RLC ringing/overshoot analytics, a real headless
+KiTherm 3D thermal path and the loss-to-thermal workflow in addition to the
+foundation tests. With Rust 1.101.0,
 `cargo fmt --all -- --check` and
 `cargo clippy --workspace --all-targets -- -D warnings` also pass.
 

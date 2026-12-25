@@ -156,10 +156,11 @@ command stages, and never silently fall back to invented results. Opt-in
 integration tests must print/record what they exercised and skip cleanly when
 the external tool is absent.
 
-The first KiTherm adapter is an interim exception on two points: it reports a
-running state and returns the process/result logs, but an in-flight external
-process cannot yet be cancelled and the temporary mesh/workspace is discarded
-instead of being retained as a run artifact.
+The current KiTherm and FastHenry adapters are interim exceptions: they report
+a running state and capture process/result logs, but an in-flight external
+process cannot yet be cancelled and temporary meshes/decks are discarded
+instead of being retained as run artifacts. The FastHenry adapter maps only a
+user-entered U-loop, not board copper; label that gap wherever it is surfaced.
 
 ## Tests and quality
 

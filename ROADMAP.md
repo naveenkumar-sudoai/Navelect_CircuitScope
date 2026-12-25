@@ -225,27 +225,46 @@ Still to do:
 
 ## Phase 5 — Parasitic extraction
 
-**Status: Planned**
+**Status: Partial — user-entered FastHenry U-loop R/L adapter implemented; board-copper mapping and FasterCap absent**
 
-- Conductor-solid extraction from pads/tracks/planes/vias with controlled
-  meshing and port definitions.
-- FastHenry2 adapter for loop/trace inductance and resistance; FasterCap
-  adapter for capacitance.
-- Geometry mapping back to board locations; revision comparison.
-- License/distribution review for external binaries; adapters remain isolated.
-- Validation against analytical stripline/microstrip/loop geometries.
+Implemented:
+
+- optional FastHenry2 CLI adapter on a private temporary deck, with a
+  user-entered U-shaped rectangular loop, copper-unit conversion, port R/X/L
+  parsing, filament count, solver version and assumptions;
+- Switching & EM workspace with engine readiness/background run, RLC loop
+  fields and result display;
+- validation of the default U-loop R against analytic DC resistance
+  (0.061577 Ω) and L = 20.753 nH.
+
+Still to do:
+
+- conductor-solid extraction from actual board pads/tracks/planes/vias with
+  controlled meshing and port definitions; loop/trace geometry mapping back to
+  board locations;
+- FasterCap capacitance extraction (not installed) and mutual/coupling
+  extraction;
+- license/distribution review for external binaries; adapters remain isolated;
+- validation against analytical stripline/microstrip/loop geometries and
+  hardware.
 
 ## Phase 6 — Electromagnetic and switching analysis
 
-**Status: Planned**
+**Status: Partial — lumped RLC ringing implemented; coupling and full-wave EM not implemented**
 
-- Solver evaluation for full-field/switching studies; openEMS and Palace are
-  candidates, kicad-em-fdtd is a watch item (currently a prototype with
-  limited platform/validation evidence).
-- Frequency-domain sweeps only where the selected solver supports them.
-- Field overlays around the actual board; coupling/affected-region views.
-- Clearly label DC current density and quasi-static extraction as distinct
-  from a full EMI compliance simulation.
+Implemented:
+
+- series R-L-C step/overshoot/ringing metrics (damping, natural/ringing
+  frequency, overshoot, peak, settling) with zero initial conditions.
+
+Still to do:
+
+- aggressor/victim coupling, field overlays and frequency-domain sweeps;
+- openEMS evaluation/integration and alternative FDTD/FEM candidates; openEMS
+  and Palace are candidates, kicad-em-fdtd is a watch item;
+- clearly distinguish the DC sheet-current density and quasi-static FastHenry
+  extraction from full EMI compliance simulation (already stated in the UI and
+  validation docs).
 
 ## Phase 7 — Reports and comparisons
 
@@ -285,9 +304,9 @@ remain fully functional without it.
    retained workspaces and Elmer/sweep options.
 6. Extend the analysis slice: temperature-dependent loss models, vertical/
    package thermal paths and transient cases; inner-layer stripline and
-   loss-aware signal integrity; AC/skin-effect current distribution,
-   switching-loop/ringing/crosstalk and then parasitic/EM through validated
-   adapters.
+   loss-aware signal integrity; AC/skin-effect current distribution; board-
+   copper FastHenry extraction, aggressor/victim coupling and FasterCap/openEMS
+   through validated adapters.
 
 ## Cross-cutting definition of done
 

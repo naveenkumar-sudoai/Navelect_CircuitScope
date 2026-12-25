@@ -135,6 +135,10 @@ the Fedora packages above. `gtk3-devel` is not required by this build because
 - Optional higher-fidelity 3D thermal uses an installed `kicad-thermal`
   (KiTherm) with Gmsh and a solver (SPARTA or SciPy); Elmer is optional through
   KiTherm. These binaries are not bundled or linked.
+- Optional switching-loop extraction uses an installed `fasthenry`
+  (`CIRCUITSCOPE_FASTHENRY` override) on a user-entered U-loop. FasterCap and
+  openEMS are not installed or integrated; no capacitance/coupling/full-wave
+  numbers are produced.
 
 ### Build-time on Windows/macOS (planned, not verified here)
 

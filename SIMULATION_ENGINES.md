@@ -4,10 +4,11 @@
 > power-understanding/loss slice and optional KiTherm 3D thermal adapter.
 > `cs-analysis` contains a first-party steady-state board-plane thermal solver,
 > a per-layer DC sheet-current solver, a first-order microstrip/
-> lossless-line signal-integrity model, component reconciliation/provenance and
-> first-order component loss models with LTspice CSV import. `cs-engines`
-> invokes an installed KiTherm/Gmsh/solver stack headlessly for 3D thermal
-> trials. This file remains the technical and licensing assessment for further
+> lossless-line signal-integrity model, a lumped RLC switching-ringing model,
+> component reconciliation/provenance and first-order component loss models with
+> LTspice CSV import. `cs-engines` invokes an installed KiTherm/Gmsh/solver
+> stack headlessly for 3D thermal trials and an installed FastHenry CLI for a
+> user-entered U-loop deck. This file remains the technical and licensing assessment for further
 > external engines, not legal advice. Re-check current upstream versions,
 > licenses and validation before shipping.
 
@@ -33,12 +34,12 @@
 
 | Tool | Capability | License | Platforms / stack | Integration readiness | Decision |
 |---|---|---|---|---|---|
-| **KiTherm** | 3D thermal conduction/convection/radiation on KiCad boards; Gmsh+Elmer/SPARTA mesh route; GPU voxel route on Apple Silicon | GPL-3.0-or-later; Gmsh GPL; SPARTA AGPL; optional Elmer GPL/LGPL components | Python 3.10+, Linux/macOS/Windows per docs, external browser UI + CLI helpers | Strong domain fit; external-process/headless spike still required; upstream reports validation vs 22 measured boards | **Primary future full-3D thermal candidate (external adapter)** |
+| **KiTherm** | 3D thermal conduction/convection/radiation on KiCad boards; Gmsh+Elmer/SPARTA mesh route; GPU voxel route on Apple Silicon | GPL-3.0-or-later; Gmsh GPL; SPARTA AGPL; optional Elmer GPL/LGPL components | Python 3.10+, Linux/macOS/Windows per docs, external browser UI + CLI helpers | Headless CLI validated on SGP40 with Gmsh/SPARTA; external-process adapter integrated | **Integrated optional 3D thermal adapter (default solver path; Elmer not selected)** |
 | **KiThermal** (Fanefo) | Lightweight 2.5D finite-difference PCB thermal plugin; anisotropic layers, thermal vias, heatsink/TIM | MIT | Python KiCad plugin; desktop | Simple and reusable ideas; independent validation evidence not established in the reviewed repo | Evaluate algorithms/reference; do **not** present as validated thermal engine |
 | **KiPI** | DC power integrity, current density, via current, voltage drop, 3D view | GPL-3.0-or-later; **Triangle mesher dependency is not open source/commercial-use free** | Python KiCad 9/10 plugin; Windows-heavy; PySide6/VTK | Alpha, explicitly no accuracy assurances from author; mesh dependency/licence issue | Do **not** copy/bundle. Useful reference for workflow and current-density findings |
-| **FastHenry2** | 3D quasi-static inductance/resistance extraction | Upstream repo has no top-level licence file; Nixpkgs packages it as LGPL-2.0-only | C, Linux/Windows; CLI/input-deck | Needs conductor-solid and port preparation; old codebase | Phase 5 candidate, license verification first |
-| **FasterCap** | 2D/3D capacitance extraction | LGPL-2.1-or-later per repo README | C++, Linux/Windows CLI | Same geometry preparation problem | Phase 5 candidate |
-| **openEMS** | Full 3D FDTD EM field solver; graded meshes; time/frequency field dumps | GPL-3.0-or-later | C++, Linux/Windows, Python/Octave APIs | Mature solver; heavy setup/mesh and external-process packaging | Phase 6 candidate for optional external use |
+| **FastHenry2** | 3D quasi-static inductance/resistance extraction | Upstream repo has no top-level licence file; Nixpkgs packages it as LGPL-2.0-only | C, Linux/Windows; CLI/input-deck | Runs headless; adapter builds a user-entered U-loop deck; board-copper/zone/port mapping missing | **Partial adapter integrated (external unbundled tool; license verification still required)** |
+| **FasterCap** | 2D/3D capacitance extraction | LGPL-2.1-or-later per repo README | C++, Linux/Windows CLI | Not installed in the target environment; same geometry preparation problem | Phase 5 candidate, not integrated |
+| **openEMS** | Full 3D FDTD EM field solver; graded meshes; time/frequency field dumps | GPL-3.0-or-later | C++, Linux/Windows, Python/Octave APIs | Not installed in the target environment; heavy setup/mesh and external-process packaging | Phase 6 candidate, not integrated |
 | **Palace** | Full-wave 3D FEM, eigenmode/frequency/time domain, capacitance/inductance extraction | Apache-2.0 | C++/MPI/HPC, Spack/containers | Powerful but heavy for a desktop default; GPU/MPI install burden | Later optional HPC engine |
 | **kicad-em-fdtd** | Vulkan FDTD PCB plugin with animated fields and S11 | MIT | C++, currently a macOS Apple-silicon prototype; Linux/Windows later; KiCad plugin untested | Early prototype; no measurement validation at review date | **Watch item**, not first-release dependency |
 | **Gmsh** | 3D finite-element mesh generation | GPL | Cross-platform CLI/library | Already used inside KiTherm; can be a geometry mesher candidate | Use via external solver stack; review GPL |
@@ -188,6 +189,12 @@ optional external FEM/FVM tool rather than tying the product to KiPI.
   binary redistribution terms before use.
 - Requires an input deck of conductor filaments; our geometry layer must
   produce clean conductor solids and port definitions first.
+- Current integration: `cs-engines::fasthenry` writes a U-shaped loop deck
+  from user-entered length/width/cross-section/frequency, runs FastHenry in a
+  temporary directory, parses `Zc.mat` R/X/L and records mesh/version
+  provenance. The default 10×5 mm loop at 1 MHz returned 0.061577 Ω and
+  20.753 nH; the resistance matches the analytic 25 mm conductor. Actual board
+  tracks/zones/vias, component bodies and board ports are not mapped yet.
 
 ### FasterCap
 
@@ -195,12 +202,12 @@ optional external FEM/FVM tool rather than tying the product to KiPI.
 - Capacitance extraction; repo README states LGPL-2.1-or-later.
 - Also needs conductor-surface preparation and port assignment.
 
-Phase 5 plan:
+Phase 5 plan (partially complete):
 
 1. Build a PCB conductor-solid exporter (net-aware padded/track/plane/via
    geometry) with units and coordinate checks.
-2. Start with FastHenry2 for simple loop/parallel-trace inductance and
-   resistance cases.
+2. FastHenry2 now supports a user-entered U-loop; extend it to board-derived
+   loops/parallel traces.
 3. Add FasterCap with a controlled surface/panel mesher.
 4. Validate against analytical parallel-plate, microstrip/stripline and loop
    cases before exposing on arbitrary boards.
@@ -315,8 +322,8 @@ No phase is “supported” merely because a solver exits with code 0.
 ## 9. What the current snapshot actually does
 
 The current analysis/power slice is active. The built-in models have no
-external solver dependency; optional KiTherm 3D thermal runs use an installed
-external stack:
+external solver dependency; optional KiTherm 3D thermal runs and FastHenry
+U-loop extraction use installed external stacks:
 
 - **Thermal:** a steady-state 2D finite-volume board-plane solver with
   top/bottom convection, stackup copper coverage, component/footprint heat-source
@@ -338,6 +345,10 @@ external stack:
   loss, per-cell/per-layer density and a selectable-layer 2D overlay. It is DC
   only and excludes skin/proximity, inductance, switching transients, component
   pins/solder, netless copper graphics and drill-hole removal.
+- **FastHenry loop / RLC switching:** an optional external FastHenry CLI adapter
+  runs a user-entered U-loop deck and parses R/X/L; the first-party RLC step
+  model turns L/R plus user capacitance into damping/ringing/overshoot metrics.
+  Board-copper FastHenry mapping, coupling, FasterCap and openEMS are absent.
 - **Signal integrity:** selected-net outer-layer microstrip extraction from the
   stackup (zero-thickness conductor, nearest inward reference plane, coverage
   checks) and an ideal lossless transmission-line step response with
@@ -356,10 +367,10 @@ external stack:
   provider lookups, a persistent component DB, additional topologies and
   advanced temperature-aware/ripple-aware models are not implemented.
 - Most built-in UI/CLI analyses are main-thread computations with typed errors
-  and readiness blockers; DC current distribution and KiTherm run on background
-  threads with stale-input rejection, but without cancellation. The generic
-  external-adapter contract, progress, persistent run records and caches remain
-  future work.
+  and readiness blockers; DC current distribution, FastHenry loop and KiTherm
+  run on background threads with stale-input rejection, but without
+  cancellation. The generic external-adapter contract, progress, persistent run
+  records and caches remain future work.
 
 The microstrip equations are the common zero-thickness Hammerstad–Jensen
 design approximations, checked against the published worked example in

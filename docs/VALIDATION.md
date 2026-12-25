@@ -1,13 +1,16 @@
 # Validation Log
 
-**Snapshot:** 2026-12-25 · v0.1.0 power-analysis and current-distribution preview<br>
+**Snapshot:** 2026-12-25 · v0.1.0 power-analysis, current-distribution and switching-loop preview<br>
 **Environment:** Fedora Linux 44, Rust stable 1.101.0, `kicad-cli` 10.0.9,
-optional KiTherm v0.3.0 + Gmsh 4.15.2 + SPARTA 0.3.9 (GPU), Mesa llvmpipe software Vulkan
+optional KiTherm v0.3.0 + Gmsh 4.15.2 + SPARTA 0.3.9 (GPU), FastHenry 3.0.1,
+Mesa llvmpipe software Vulkan
 (no hardware DRM device in the session).
+FasterCap, openEMS and Elmer are not installed.
 
 This log records what was actually verified for import, geometry, rendering,
 interaction and the current first-order analysis/power slices. The thermal,
-signal-integrity, DC-current and power-loss checks below validate narrow models against
+signal-integrity, DC-current, FastHenry/RLC and power-loss checks below
+validate narrow models against
 analytical cases, encoded examples and fixture/UI wiring; they are **not**
 sign-off, measurement validation or full-physics solver validation.
 
@@ -19,7 +22,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **109 tests passed, 0 failed**.
+Result at the snapshot: **120 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -37,7 +40,8 @@ Coverage by area:
   component inventory/connectivity (3 tests), connectivity topology
   recognition (3 tests), ideal-CCM operating point (6 tests), operating/loss
   (6 tests), LTspice waveform cases (6 tests) and DC current-distribution
-  analytics/terminal handling (6 tests).
+  analytics/terminal handling (6 tests) plus RLC switching-ringing analytics
+  (3 tests).
 - `cs-app`: polygon-with-holes/islands, pad shapes/rotation, 2D hit-testing,
   2D bottom-view coordinate round-trip, 3D ray-AABB and projected picking,
   scene generation for board/stack, visibility switching, selection/net
@@ -46,18 +50,21 @@ Coverage by area:
   Power Analysis state/loss application, waveform loading, power-startup
   options, thermal KiTherm request mapping, current-startup mapping, PI
   selection/request construction, background current solve and loss-to-thermal
-  wiring (27 tests).
-- `cs-engines`: duplicate-power aggregation, mapped convention boundaries and
-  one opt-in real KiTherm execution (3 tests).
+  wiring, RLC workspace response tests and an opt-in background FastHenry
+  run (30 tests).
+- `cs-engines`: KiTherm duplicate-power/convention-boundary checks and opt-in
+  real KiTherm run; FastHenry deck construction, `Zc.mat` parsing, invalid
+  dimensions and the opt-in real U-loop run (7 tests).
 - binary/CLI: display, thermal, signal-integrity, power, waveform and Power
-  Integrity option parsing, power operating conditions, current conditions and
-  invalid-value rejection (9 tests).
+  Integrity/switching option parsing, power operating conditions, current
+  conditions and invalid-value rejection (10 tests).
 
 The optional real-board test returns early if `CIRCUITSCOPE_REFERENCE_PCB` is
 unset; the optional reference power-project test similarly uses
 `CIRCUITSCOPE_REFERENCE_POWER_BOARD`, the KiTherm test uses
-`CIRCUITSCOPE_KITHERM_TEST_BOARD`, and the current-distribution test uses
-`CIRCUITSCOPE_CURRENT_TEST_BOARD`. They are included in the 109 count.
+`CIRCUITSCOPE_KITHERM_TEST_BOARD`, the current-distribution test uses
+`CIRCUITSCOPE_CURRENT_TEST_BOARD`, and the FastHenry loop test uses
+`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 120 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -214,6 +221,22 @@ The automated analysis checks are:
   analytic and real-board cases; excluded isolated copper is counted and
   reported rather than silently energized.
 
+### FastHenry loop and RLC ringing
+
+- FastHenry adapter tests construct a U-loop deck (`.units mm`, S/m→S/mm
+  conductivity conversion, three E segments, N1/N4 port and one frequency),
+  parse `Zc.mat` complex port impedance and reject invalid dimensions.
+- The opt-in FastHenry test (`CIRCUITSCOPE_FASTHENRY_TEST=1`) ran FastHenry
+  3.0.1 on a 10×5 mm U-loop with 0.2×0.035 mm copper at 1 MHz and 2×1
+  filaments: R = 0.061577 Ω, L = 20.753 nH, 40 filaments. The 25 mm loop
+  conductor's analytic DC resistance is 0.061576 Ω, matching the extracted R.
+- RLC analytic tests check underdamped (100 nH/1 Ω/1 nF: ζ = 0.05, natural
+  15.915 MHz, 85.4468 % overshoot, 1.85447 V peak), critically damped (20 Ω)
+  and overdamped (100 Ω) cases, including zero overshoot and settling time.
+- The Switching & EM panel was rendered with the FastHenry U-loop and RLC
+  controls. Its engine buttons were not pointer-automated; the FastHenry/RLC
+  computations were exercised through the engine and state tests.
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -302,6 +325,9 @@ Checked states:
   source and C1 pad 2 as sink, solved through the CLI startup path; the 2D
   F.Cu current-density overlay, legend, terminal/layer tables and warnings are
   visible.
+- Switching & EM workspace with the compact mode row, FastHenry U-loop fields,
+  RLC fields and the truthful coupling/openEMS note; engine buttons were not
+  pointer-automated in the screenshot state.
 
 State/CLI checks (these use the same document operations as the UI controls):
 
@@ -374,6 +400,9 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
   overlay checkbox; the screenshot path exercised the CLI startup/solve route
   and the 2D rendering, while the full in-UI control flow was not
   pointer-automated;
+- the Switching & EM Check/Run/Use-R/L/Calculate buttons and mesh controls; the
+  panel was rendered, while the engine operations were exercised through unit
+  and opt-in external tests rather than pointer automation;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);
@@ -433,6 +462,10 @@ some show external user projects. Do not publish those without permission.
   measurement, AC/skin-effect/transient current, three-dimensional current-
   density rendering, multi-terminal UI operation, drill-hole removal from
   in-plane copper, component-pin/solder resistance and netless copper graphics.
+- FastHenry extraction from actual board copper/components/ports (only a
+  user-entered U-loop is tested), aggressor/victim coupling, FasterCap
+  capacitance extraction, openEMS full-wave EM, and RLC predictions against
+  hardware or a switching-device simulation.
 - Diode-rectified/topology variants beyond the supported four-switch and
   synchronous buck/boost recognition (diode-rectified, transformer-isolated,
   parallel-device, multi-stage/ambiguous networks).

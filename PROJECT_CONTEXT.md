@@ -89,6 +89,16 @@ Implemented and verified in 0.1.0:
   - limits: DC only, no skin/transient/inductance, drill holes not removed
     in-plane, component pins/solder not modeled, UI/CLI one source+sink, 2D
     overlay only.
+- Switching & EM slice:
+  - `cs-analysis::switching` lumped series-RLC step metrics (damping,
+    ringing, overshoot, peak, settling);
+  - `cs-engines::fasthenry` adapter for a user-entered U-shaped rectangular
+    loop (length/width/cross-section/frequency), with temporary `Zc.mat`
+    parsing and copper-unit conversion;
+  - new Switch workspace with engine check/background run, FastHenry R/L and
+    RLC inputs/results; current mode selector uses compact wrapped buttons;
+  - limits: loop not mapped from board copper; no component bodies/zones;
+    FasterCap/openEMS/Elmer not integrated; coupling and full-wave EM absent.
 - Native file dialogs, background import jobs, screenshot QA mode.
 - Unit and integration tests including deterministic fixtures and optional
   external-board connectivity regression tests.
@@ -107,9 +117,11 @@ Implemented and verified in 0.1.0:
   cancellation/workspace retention and datasheet-grounded junction-temperature
   modeling. Optional KiTherm 3D steady-state source/package runs with fixed
   top/bottom convection are integrated; KiTherm is external.
-- AC/skin-effect/transient current density, parasitic extraction, switching-
-  loop/EM solvers and three-dimensional current-density rendering; the DC
-  sheet-current engine and one-layer 2D overlay are integrated.
+- AC/skin-effect/transient current density, board-copper FastHenry extraction,
+  FasterCap capacitance, openEMS, aggressor/victim coupling and
+  three-dimensional current-density rendering; the DC sheet-current engine,
+  user-entered FastHenry U-loop/RLC tooling and one-layer 2D overlay are
+  integrated.
 - Inner-layer stripline, loss-aware/multi-port signal integrity, crosstalk and
   eye diagrams.
 - Report generation, saved profiles/loss entries/analysis runs and result
@@ -171,8 +183,10 @@ KiCad files ──► cs-kicad (project resolver + board/schematic/BOM + optiona
                                            ├── board-plane thermal solver
                                            ├── first-order microstrip SI
                                            ├── DC current distribution
+                                           ├── lumped RLC ringing
                                            └── connectivity/topology + losses
-                                      cs-engines ──► optional KiTherm 3D thermal
+                                      cs-engines ──► optional KiTherm 3D thermal,
+                                                      FastHenry U-loop
 ```
 
 Crates:
@@ -219,7 +233,7 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 ├── crates/
 │   ├── cs-core/          domain model + geometry + validation
 │   ├── cs-kicad/         S-expression parser + board/schematic/BOM/netlist import
-│   ├── cs-analysis/      thermal/SI/current, topology/operating point and loss engines
+│   ├── cs-analysis/      thermal/SI/current/RLC, topology/operating point and loss engines
 │   ├── cs-engines/       optional external-process adapters (KiTherm 3D)
 │   └── cs-app/
 │       ├── src/          app, chrome, views, renderers, inspector, sidebar
@@ -249,12 +263,13 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
   thermal finite volumes, per-layer DC sheet-current distribution, zero-
   thickness microstrip plus an ideal lossless transmission line, component
   reconciliation/provenance, topology/operating point, operating profiles,
-  first-order loss models and LTspice CSV normalization. Netlist connectivity
+  first-order loss models, lumped RLC ringing and LTspice CSV normalization. Netlist connectivity
   optionally invokes KiCad's `kicad-cli`;
   the first-party physics models and core inspection need no external solver
   binary or network service. Optional higher-fidelity thermal runs go through
-  `cs-engines` and an installed KiTherm/Gmsh/solver stack; other 3D/CFD/EM
-  solvers remain future adapters.
+  `cs-engines` and an installed KiTherm/Gmsh/solver stack; a user-entered
+  FastHenry U-loop adapter is also in `cs-engines`. FasterCap/openEMS, coupling
+  and other 3D/field solvers remain future adapters.
 - **rfd** for native open dialogs, **image** for PNG screenshots/icon decode.
 - Direct S-expression file reading rather than requiring running KiCad or its
   Python IPC API. KiCad 9/10 IPC only talks to a running GUI; headless IPC
@@ -300,6 +315,9 @@ CIRCUITSCOPE_CURRENT_TEST_BOARD=/path/to/board.kicad_pcb \
   cargo test -p circuitscope-analysis \
   current::tests::optional_external_current_board -- --nocapture
 
+CIRCUITSCOPE_FASTHENRY_TEST=1 \
+  cargo test -p circuitscope-engines fasthenry::tests::optional_external_fasthenry_loop -- --nocapture
+
 # QA frame capture (window still opens, then closes)
 cargo run --release -- board.kicad_pcb --view 3d \
   --scene stack --screenshot artifacts/stack.png
@@ -314,7 +332,8 @@ hardware performance has not been benchmarked.
 Verification tooling (`rustfmt` 1.12.0 and Clippy 0.1.101) is installed in an
 isolated rustup toolchain because it was not present in the system Rust
 installation. `cargo fmt --check`, Clippy with `-D warnings`, and the
-109-test workspace suite passed at this snapshot.
+120-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
+at `~/.local/bin/fasthenry`; FasterCap, openEMS and Elmer are absent.
 
 `rfd`'s Linux backend uses the XDG desktop portal. On minimal systems without a
 portal, file dialogs can fail; drag-and-drop and the explicit path argument
@@ -351,6 +370,11 @@ verification.
   feedback, component pins/solder, and netless copper graphics; drill holes
   are not removed from in-plane pad/via copper. The UI/CLI uses one source and
   one sink, and only a selectable-layer 2D current-density overlay exists.
+- FastHenry integration is limited to a user-entered U-loop; board copper,
+  zones, component bodies and real ports are not mapped. FasterCap/openEMS are
+  absent and no coupling/full-wave EM exists. The RLC model is lumped with
+  user-supplied capacitance and zero initial conditions. FastHenry's
+  redistribution license remains unresolved and it stays external.
 - No reports, saved analysis runs, project files or revision comparison exist.
 - No CI workflow or signed installers yet.
 - Application license is undecided (`UNLICENSED` in Cargo metadata). Font
@@ -390,12 +414,11 @@ verification.
 3. **Extend analysis**: persist profiles/loss entries, add
    temperature-dependent loss models and transient/package paths; extend the
    now-integrated KiTherm adapter with cancellation, retained workspaces,
-   Elmer/sweep selection and validation cases; then inner-layer stripline,
-   loss-aware signal integrity, AC/skin-effect current and switching-loop
-   analysis.
-4. After that, FastHenry/FasterCap/openEMS-parasitic/EM adapters, revision
-   comparison, reports, optional AI assistance and the full workspace
-   reorganization.
+   Elmer/sweep selection and validation cases; then board-copper FastHenry
+   extraction, aggressor/victim coupling, inner-layer stripline, loss-aware
+   signal integrity and AC/skin-effect current.
+4. After that, FasterCap/openEMS adapters, revision comparison, reports,
+   optional AI assistance and the full workspace reorganization.
 
 ## 11. Key reference links
 

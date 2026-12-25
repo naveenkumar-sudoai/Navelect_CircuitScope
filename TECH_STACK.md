@@ -149,7 +149,9 @@ later if they mature. We do not copy or depend on their code today.
 
 Optional external tools observed/validated in the current environment (not
 linked or bundled): KiTherm v0.3.0 (GPL-3.0-or-later), Gmsh 4.15.2, SPARTA
-0.3.9 (AGPL-3.0), SciPy, KiCad `kicad-cli` 10.0.9. Elmer was not installed.
+0.3.9 (AGPL-3.0), SciPy, KiCad `kicad-cli` 10.0.9 and FastHenry 3.0.1
+(upstream license file absent; Nixpkgs labels it LGPL-2.0-only). Elmer,
+FasterCap and openEMS were not installed.
 
 Font assets:
 

@@ -4,8 +4,13 @@
 //! types. They never fabricate solver output and always report tool versions,
 //! process failures, warnings and mapped assumptions.
 
+pub mod fasthenry;
 pub mod kitherm;
 
+pub use fasthenry::{
+    FastHenryEnvironment, FastHenryError, FastHenryLoopRequest, FastHenryLoopResult,
+    fasthenry_environment, fasthenry_loop_deck, run_fasthenry_loop,
+};
 pub use kitherm::{
     KithermBoundary, KithermEnvironment, KithermError, KithermRequest, KithermResult,
     KithermSource, kitherm_environment, run_kitherm,

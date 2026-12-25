@@ -18,6 +18,7 @@ use crate::document::Document;
 use crate::pi_ui::PowerIntegrityState;
 use crate::power_ui::PowerAnalysisState;
 use crate::signal_ui::SignalIntegrityState;
+use crate::switching_ui::SwitchingState;
 use crate::theme;
 use crate::widgets::{badge, secondary_button, section_label, text_dim, toggle_button};
 
@@ -27,6 +28,7 @@ pub enum AnalysisMode {
     SignalIntegrity,
     Power,
     PowerIntegrity,
+    Switching,
 }
 
 #[derive(Debug)]
@@ -40,6 +42,7 @@ pub struct AnalysisState {
     pub si: SignalIntegrityState,
     pub power: PowerAnalysisState,
     pub pi: PowerIntegrityState,
+    pub switching: SwitchingState,
     pub kitherm_environment: Option<KithermEnvironment>,
     pub kitherm_environment_error: Option<String>,
     pub kitherm_result: Option<KithermResult>,
@@ -60,6 +63,7 @@ impl AnalysisState {
             si: SignalIntegrityState::default(),
             power: PowerAnalysisState::new(project),
             pi: PowerIntegrityState::default(),
+            switching: SwitchingState::default(),
             kitherm_environment: None,
             kitherm_environment_error: None,
             kitherm_result: None,
@@ -210,26 +214,28 @@ fn analysis_panel(
     let mut outcome = PanelOutcome::default();
     let mode_before = analysis.mode;
     ui.add_space(2.0);
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("SIMULATION")
-                .font(FontId::new(9.0, theme::family_semibold()))
-                .color(theme::TEXT_MUTED),
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if toggle_button(ui, "SI", analysis.mode == AnalysisMode::SignalIntegrity).clicked() {
-                analysis.mode = AnalysisMode::SignalIntegrity;
-            }
-            if toggle_button(ui, "PI", analysis.mode == AnalysisMode::PowerIntegrity).clicked() {
-                analysis.mode = AnalysisMode::PowerIntegrity;
-            }
-            if toggle_button(ui, "Thermal", analysis.mode == AnalysisMode::Thermal).clicked() {
-                analysis.mode = AnalysisMode::Thermal;
-            }
-            if toggle_button(ui, "Power", analysis.mode == AnalysisMode::Power).clicked() {
-                analysis.mode = AnalysisMode::Power;
-            }
-        });
+    ui.label(
+        RichText::new("SIMULATION")
+            .font(FontId::new(9.0, theme::family_semibold()))
+            .color(theme::TEXT_MUTED),
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().button_padding = vec2(4.0, 2.0);
+        if toggle_button(ui, "Power", analysis.mode == AnalysisMode::Power).clicked() {
+            analysis.mode = AnalysisMode::Power;
+        }
+        if toggle_button(ui, "Thermal", analysis.mode == AnalysisMode::Thermal).clicked() {
+            analysis.mode = AnalysisMode::Thermal;
+        }
+        if toggle_button(ui, "PI", analysis.mode == AnalysisMode::PowerIntegrity).clicked() {
+            analysis.mode = AnalysisMode::PowerIntegrity;
+        }
+        if toggle_button(ui, "Switch", analysis.mode == AnalysisMode::Switching).clicked() {
+            analysis.mode = AnalysisMode::Switching;
+        }
+        if toggle_button(ui, "SI", analysis.mode == AnalysisMode::SignalIntegrity).clicked() {
+            analysis.mode = AnalysisMode::SignalIntegrity;
+        }
     });
     if analysis.mode != mode_before {
         if analysis.mode != AnalysisMode::SignalIntegrity {
@@ -255,6 +261,9 @@ fn analysis_panel(
         }
         AnalysisMode::PowerIntegrity => {
             crate::pi_ui::show(ui, board, &mut analysis.pi, selected_net);
+        }
+        AnalysisMode::Switching => {
+            crate::switching_ui::show(ui, &mut analysis.switching);
         }
     }
     outcome

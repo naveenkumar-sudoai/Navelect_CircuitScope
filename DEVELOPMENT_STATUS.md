@@ -21,6 +21,9 @@ external KiTherm adapter now runs real headless 3D thermal cases through
 KiTherm/Gmsh and its solver. A Power Integrity workspace and `cs-analysis`
 current engine solve steady-state DC sheet-current distribution on actual net
 copper with per-layer density, voltage drop, copper loss and a 2D overlay.
+The Switching & EM workspace invokes the installed FastHenry2 on a
+user-defined U-loop for port R/L and feeds a lumped series-RLC step model for
+overshoot/ringing metrics; coupling and full-wave EM remain unimplemented.
 These are deliberately narrow models with explicit limits; datasheet content,
 general CFD/radiation/airflow/transient thermal, EM and parasitic analysis are
 not implemented.
@@ -325,6 +328,43 @@ The Phase 1 foundation is usable. It is not a completed product.
   - one source/sink pair in the UI/CLI, no cancellation and no 3D density
     overlay.
 
+### Switching & EM workspace
+
+- `cs-analysis::switching`:
+  - lumped series R-L-C voltage-step model with zero initial conditions;
+  - reports damping ratio, natural/ringing frequency, overshoot, peak voltage
+    and settling time; distinguishes underdamped/critically damped/overdamped;
+  - analytic unit tests cover all three regimes and invalid inputs.
+- `cs-engines::fasthenry`:
+  - probes the installed `fasthenry` executable (`CIRCUITSCOPE_FASTHENRY`
+    override) through `-h` and records the version;
+  - builds a U-shaped rectangular loop deck from user-entered length, width,
+    conductor width/thickness, frequency, copper conductivity and filament
+    subdivisions; runs FastHenry in a private temporary directory;
+  - parses `Zc.mat` (complex port impedance), reports R, X, L = X/(2πf),
+    filament count, timing and assumptions. The mm-unit conductivity conversion
+    is explicit (S/m → S/mm) and verified against the analytic 25 mm DC
+    resistance (0.061577 Ω at 1 MHz for the default loop);
+  - FastHenry is invoked externally and is not bundled. Its upstream repository
+    has no top-level license file; Nixpkgs treats it as LGPL-2.0-only.
+- UI:
+  - Switching & EM simulator mode with loop dimensions, conductor geometry,
+    frequency/conductivity, FastHenry mesh controls, readiness check and
+    background run;
+  - RLC fields (nH/Ω/nF/V) with "Use R/L for RLC", calculated metrics and
+    assumptions;
+  - workspace mode row was made compact/wrapped so Power/Thermal/PI/Switch/SI
+    fit in the current sidebar; the planned workspace reorganization still
+    applies;
+  - the panel explicitly states that FasterCap/openEMS are not integrated and
+    that the loop is user-entered.
+- Remaining external-engine work:
+  - board-copper → FastHenry deck generation (actual tracks/zones/vias,
+    component bodies and ports) is not implemented;
+  - FasterCap and openEMS are absent from this environment, and FasterCap/Elmer
+    were not built from source. Elmer remains optional/absent for KiTherm;
+  - aggressor/victim coupling and full-wave EM are not implemented.
+
 ### Platform/operations
 
 - Background import thread (UI is not blocked by parsing).
@@ -337,7 +377,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 109 tests
+cargo test --workspace --locked      # 120 tests
 ```
 
 Current count after the last additions:
@@ -346,17 +386,18 @@ Current count after the last additions:
 - `cs-kicad` unit tests: 14 (including schematic/BOM/CSV/XLSX and netlist
   export/parser/root resolution); deterministic
   integration tests: 6.
-- `cs-analysis`: 44 tests (4 thermal, 10 signal-integrity/geometry, 3 component
-  inventory, 3 power-stage recognition, 6 operating-point, 6 operating/loss and
-  6 LTspice-waveform, 6 current-distribution).
-- `cs-engines`: 3 tests (2 KiTherm adapter unit tests and 1 opt-in external
-  KiTherm run).
-- `cs-app` library tests: 27 (including current-startup mapping, PI selection/
-  request mapping and the background current-solve path).
-- Binary/CLI tests: 9.
-- **Total: 109**. Optional external-board, external-power-board,
-  external-KiTherm and external-current-board tests are included; they return
-  early unless the matching environment variable is set.
+- `cs-analysis`: 47 tests (4 thermal, 10 signal-integrity/geometry, 3 component
+  inventory, 3 power-stage recognition, 6 operating-point, 6 operating/loss,
+  6 LTspice-waveform, 6 current-distribution and 3 RLC switching-ringing).
+- `cs-engines`: 7 tests (2 KiTherm adapter unit tests, 1 opt-in KiTherm run,
+  3 FastHenry adapter/deck/parser tests and 1 opt-in FastHenry loop run).
+- `cs-app` library tests: 30 (including current-startup mapping, PI selection/
+  request mapping, background current solve, RLC workspace responses and an
+  opt-in background FastHenry run).
+- Binary/CLI tests: 10.
+- **Total: 120**. Optional external-board, external-power-board,
+  external-KiTherm, external-current-board and FastHenry loop tests are
+  included; they return early unless the matching environment variable is set.
 
 Tests cover:
 
@@ -402,6 +443,10 @@ Tests cover:
   disconnected terminal rejection, terminal-pad listing and opt-in real-board
   execution. App tests cover default pad selection, background solve and CLI
   current flags.
+- FastHenry adapter: U-loop deck construction, `Zc.mat` parsing, invalid
+  dimensions and the opt-in real loop run.
+- RLC switching response: underdamped, critically damped, overdamped and
+  invalid-input cases; app-level RLC metric population.
 
 External-board smoke/regression checks (`CIRCUITSCOPE_REFERENCE_PCB`) were run
 against:
@@ -472,15 +517,25 @@ Real-board checks run through the application at this snapshot:
   peak in-plane density and 3.86 A/mm² peak barrel/via density. The analytic
   straight-trace and through-via tests match `R = L/(σwt)`, `J = I/(wt)` and
   the plated-barrel resistance.
+- **FastHenry loop, 10×5 mm U-loop:** FastHenry 3.0.1 with 0.2 mm ×
+  0.035 mm copper, 1 MHz, 2×1 filaments returned R = 0.061577 Ω and
+  L = 20.753 nH (40 filaments). The 25 mm conductor-loop DC resistance is
+  0.061576 Ω, matching the returned R. The adapter records the solver version,
+  mesh, units and assumptions.
+- **RLC ringing:** 100 nH / 1 Ω / 1 nF / 1 V gives ζ = 0.05, 15.915 MHz
+  natural frequency, 85.4468 % overshoot and 1.85447 V peak; critically damped
+  (20 Ω) and overdamped (100 Ω) cases have no overshoot. These are analytical
+  checks of the lumped model, not hardware validation.
 
 Additional verification in the handoff environment:
 
 - `cargo check --workspace --locked` with `RUSTFLAGS="-D warnings"` completed
   cleanly.
 - A release build (`scripts/install-local.sh`) containing connectivity/
-  topology/operating-point, the optional KiTherm adapter and the DC
-  current-distribution/Power Integrity slices completed and was installed to
-  `~/.local`. `cargo test --workspace --locked` passed all 109 tests.
+  topology/operating-point, the optional KiTherm adapter, the DC
+  current-distribution/Power Integrity slices and the FastHenry/RLC
+  Switching & EM workspace completed and was installed to `~/.local`.
+  `cargo test --workspace --locked` passed all 120 tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
   desktop entry passes `desktop-file-validate`. The installed launcher uses
@@ -494,7 +549,7 @@ Additional verification in the handoff environment:
   --iout 5 --fsw 100000 --power-component Q1`. The new release also completed
   installed `--screenshot` runs for the Thermal panel with the KiTherm engine
   section and Power Integrity overlays for `/VCC` (J2→C1) and `GND` (J2→C1)
-  at 0.1 A / 0.25 mm, all with exit code 0.
+  at 0.1 A / 0.25 mm, and the Switching & EM workspace, all with exit code 0.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -538,6 +593,9 @@ captured for:
 - Power Integrity workspace and F.Cu current-density overlay on SGP40 `GND`
   (J2 pad 1 → C1 pad 2, 0.1 A, 0.25 mm grid), showing the result summary,
   terminal/layer tables and current-density legend;
+- Switching & EM workspace with the FastHenry U-loop controls, RLC fields and
+  engine/readiness notes (panel layout; engine buttons are not pointer-driven
+  in this screenshot);
 - 4-layer `sneaky_assistant` board: 2D and 3D exploded stack;
 - valid empty board;
 - bad path error state.
@@ -577,6 +635,10 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 - AC/skin-effect/transient current-density, parasitic-extraction and full-wave
   electromagnetic solvers; the DC sheet-current distribution and one-layer 2D
   current-density overlay are integrated separately.
+- Board-copper → FastHenry deck extraction, FasterCap capacitance extraction,
+  openEMS integration and aggressor/victim coupling. The FastHenry user U-loop
+  adapter, RLC ringing model and Switching & EM panel are integrated
+  separately; Elmer is absent/optional for KiTherm.
 - Inner-layer stripline, coplanar coupling, conductor-thickness/dispersion/
   loss-aware signal integrity, crosstalk and eye diagrams.
 - Result caches, report generation and persistence of profiles/loss entries/
@@ -648,6 +710,15 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 21. Current-distribution accuracy beyond the analytic straight-trace/via cases
     and internal energy balance has not been validated against an independent
     field solver or measurement. It is not a sign-off current-density tool.
+22. FastHenry is integrated only for a user-entered U-shaped loop. Board tracks,
+    zones, component bodies, source/load internal geometry and real ports are
+    not mapped; no board-derived loop extraction exists. FasterCap and openEMS
+    are not installed/integrated, so capacitance, coupling and full-wave EM
+    results are unavailable. FastHenry's redistribution license remains
+    unresolved upstream; it stays an external unbundled tool.
+23. The RLC ringing model is lumped and requires user capacitance; it assumes
+    zero initial conditions and does not model the switch, diode/MOSFET
+    nonlinearity, parasitic distributions or component frequency dependence.
 
 ## Immediate next steps
 
@@ -665,9 +736,10 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 6. Extend the analysis slice: temperature-dependent losses, package/via thermal
    paths, transient cases, AC/skin-effect and multi-terminal current
    distribution, inner-layer stripline, loss-aware signal integrity, then
-   switching-loop/overshoot/crosstalk and validated FastHenry/FasterCap/openEMS
-   adapters; follow with revision comparison, reports and the Power Integrity/
-   Switching/Revision workspaces.
+   board-copper FastHenry extraction, aggressor/victim coupling, FasterCap and
+   openEMS adapters; follow with revision comparison, reports and the
+   Power Analysis/Thermal/Power Integrity/Switching & EM/Signal Integrity/
+   Revision Lab workspace reorganization.
 
 See [ROADMAP.md](ROADMAP.md) for phase detail and [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)
 for the handoff brief.

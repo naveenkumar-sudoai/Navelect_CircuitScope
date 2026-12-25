@@ -431,6 +431,37 @@ tests and SGP40 `/VCC`/`GND` runs are recorded in `docs/VALIDATION.md`. The
 model is not sign-off quality, cannot cancel an in-flight solve, and still needs
 multi-terminal UI, AC/transient and independent field-solver validation.
 
+## ADR-0020 — User-entered FastHenry U-loop and lumped RLC ringing, no fake coupling/EM
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** The product needs switching-loop inductance/resistance and
+overshoot/ringing guidance. FastHenry2 is installed and can solve quasi-static
+loop R/L headlessly. Mapping actual board copper, component bodies, zones and
+ports into a valid conductor-solid deck is a larger geometry problem not yet
+solved. FasterCap and openEMS are not installed, and an aggressor/victim
+coupling model would need a validated coupled-line/field derivation. The UI
+must not imply a board extraction or EM simulation that did not run.
+
+**Decision:** Add a `cs-engines::fasthenry` adapter for a user-entered
+U-shaped rectangular loop (length, width, conductor cross-section, frequency,
+conductivity, filament subdivisions) on a private temporary deck, parsing
+`Zc.mat` for R/X/L with solver/mesh provenance. Add a first-party
+`cs-analysis::switching` lumped series-R-L-C step model for damping, ringing,
+overshoot, peak and settling, requiring user capacitance. Add a Switching & EM
+workspace that labels the loop as user-entered, exposes FastHenry readiness
+and background execution, can copy loop R/L into the RLC fields, and explicitly
+states that coupling, FasterCap and openEMS are not integrated. Do not expose
+any coupling or full-wave numbers until such an engine is validated.
+
+**Consequences:** CircuitScope now has a genuine external FastHenry loop
+extraction and tested RLC ringing analytics without fabricating board-specific
+parasitics or EM results. Board-copper-to-FastHenry mapping, FasterCap/openEMS
+integration, coupling and 3D/field visualization remain outstanding. FastHenry
+stays external because its upstream license file is missing; Nixpkgs packages
+it as LGPL-2.0-only.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose

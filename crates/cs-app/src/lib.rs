@@ -17,6 +17,7 @@ pub mod scene;
 pub mod shapes;
 pub mod sidebar;
 pub mod signal_ui;
+pub mod switching_ui;
 pub mod theme;
 pub mod view2d;
 pub mod view3d;
