@@ -254,6 +254,9 @@ pub fn show(ui: &mut Ui, rect: EguiRect, document: &mut Document) -> View2DOutpu
     if let Some(result) = analysis.visible_thermal() {
         draw_thermal_map(&painter, &canvas, result);
     }
+    if let Some((result, layer)) = analysis.visible_current() {
+        draw_current_map(&painter, &canvas, result, layer);
+    }
     draw_component_labels(&painter, board, layers, &canvas, selected, hover);
 
     if let Some(item) = hover {
@@ -303,6 +306,9 @@ pub fn show(ui: &mut Ui, rect: EguiRect, document: &mut Document) -> View2DOutpu
     if let Some(result) = analysis.visible_thermal() {
         draw_thermal_legend(&painter, rect, &canvas, result);
     }
+    if let Some((result, layer)) = analysis.visible_current() {
+        draw_current_legend(&painter, rect, &canvas, result, layer);
+    }
 
     View2DOutput { cursor_world }
 }
@@ -312,24 +318,86 @@ fn draw_thermal_map(
     canvas: &CanvasTransform,
     result: &circuitscope_analysis::ThermalResult,
 ) {
+    draw_scalar_map(
+        painter,
+        canvas,
+        result.origin_mm,
+        result.cell_mm,
+        result.cols,
+        result.rows,
+        &result.active,
+        &result.temperatures_c,
+        result.min_c,
+        result.max_c,
+    );
+}
+
+fn draw_current_map(
+    painter: &Painter,
+    canvas: &CanvasTransform,
+    result: &circuitscope_analysis::CurrentResult,
+    layer_index: usize,
+) {
+    let Some(values) = result.current_density_a_mm2.get(layer_index) else {
+        return;
+    };
+    let Some(coverage) = result.copper_fraction.get(layer_index) else {
+        return;
+    };
+    let active = coverage
+        .iter()
+        .map(|coverage| *coverage > 0.0)
+        .collect::<Vec<_>>();
+    let max = result
+        .layer_max_density_a_mm2
+        .get(layer_index)
+        .copied()
+        .unwrap_or(0.0);
+    draw_scalar_map(
+        painter,
+        canvas,
+        result.origin_mm,
+        result.cell_mm,
+        result.cols,
+        result.rows,
+        &active,
+        values,
+        0.0,
+        max,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_scalar_map(
+    painter: &Painter,
+    canvas: &CanvasTransform,
+    origin_mm: Point,
+    cell_mm: f64,
+    cols: usize,
+    rows: usize,
+    active: &[bool],
+    values: &[f64],
+    min: f64,
+    max: f64,
+) {
     let mut mesh = Mesh::default();
-    let range = (result.max_c - result.min_c).max(1.0e-9);
-    for row in 0..result.rows {
-        for col in 0..result.cols {
-            let index = row * result.cols + col;
-            if !result.active[index] {
+    let range = (max - min).max(1.0e-9);
+    for row in 0..rows {
+        for col in 0..cols {
+            let index = row * cols + col;
+            if !active[index] {
                 continue;
             }
-            let x0 = result.origin_mm.x + col as f64 * result.cell_mm;
-            let y0 = result.origin_mm.y + row as f64 * result.cell_mm;
+            let x0 = origin_mm.x + col as f64 * cell_mm;
+            let y0 = origin_mm.y + row as f64 * cell_mm;
             let rect = EguiRect::from_two_pos(
                 canvas.to_screen(Point::new(x0, y0)),
-                canvas.to_screen(Point::new(x0 + result.cell_mm, y0 + result.cell_mm)),
+                canvas.to_screen(Point::new(x0 + cell_mm, y0 + cell_mm)),
             );
             if !rect.intersects(canvas.rect) {
                 continue;
             }
-            let normalized = ((result.temperatures_c[index] - result.min_c) / range) as f32;
+            let normalized = ((values[index] - min) / range) as f32;
             mesh.add_colored_rect(rect, theme::thermal_color(normalized, 150));
         }
     }
@@ -412,6 +480,98 @@ fn draw_thermal_legend(
         card.left_bottom() + vec2(10.0, -9.0),
         Align2::LEFT_BOTTOM,
         "board plane · not junction",
+        FontId::new(9.0, egui::FontFamily::Proportional),
+        theme::TEXT_MUTED,
+    );
+}
+
+fn draw_current_legend(
+    painter: &Painter,
+    rect: EguiRect,
+    canvas: &CanvasTransform,
+    result: &circuitscope_analysis::CurrentResult,
+    layer_index: usize,
+) {
+    let Some(layer) = result.layers.get(layer_index) else {
+        return;
+    };
+    let max = result
+        .layer_max_density_a_mm2
+        .get(layer_index)
+        .copied()
+        .unwrap_or(0.0);
+    if max > 0.0
+        && let Some(Some(hotspot)) = result.layer_max_density_point_mm.get(layer_index)
+    {
+        let screen = canvas.to_screen(*hotspot);
+        painter.circle_stroke(
+            screen,
+            5.5,
+            Stroke::new(2.0, Color32::from_black_alpha(200)),
+        );
+        painter.circle_stroke(screen, 4.0, Stroke::new(1.4, theme::TEXT));
+        painter.line_segment(
+            [screen - vec2(0.0, 7.0), screen + vec2(0.0, -2.0)],
+            Stroke::new(1.0, theme::TEXT),
+        );
+    }
+
+    let bar_width = 12.0;
+    let bar_height = 84.0;
+    let card = EguiRect::from_min_size(
+        pos2(rect.right() - 132.0, rect.bottom() - 154.0),
+        vec2(116.0, 138.0),
+    );
+    painter.rect_filled(
+        card,
+        CornerRadius::same(8),
+        Color32::from_rgba_unmultiplied(7, 12, 18, 224),
+    );
+    painter.rect_stroke(
+        card,
+        CornerRadius::same(8),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(95, 124, 146, 120)),
+        StrokeKind::Inside,
+    );
+    painter.text(
+        card.left_top() + vec2(10.0, 9.0),
+        Align2::LEFT_TOP,
+        "CURRENT DENSITY",
+        FontId::new(9.0, theme::semibold(9.0).family),
+        theme::TEXT_MUTED,
+    );
+    let bar_origin = card.left_top() + vec2(14.0, 30.0);
+    let steps = 32;
+    for step in 0..steps {
+        let t = step as f32 / (steps - 1) as f32;
+        let top = bar_origin.y + bar_height * (1.0 - t) - bar_height / steps as f32;
+        painter.rect_filled(
+            EguiRect::from_min_size(
+                pos2(bar_origin.x, top),
+                vec2(bar_width, bar_height / steps as f32 + 0.5),
+            ),
+            0.0,
+            theme::thermal_color(t, 255),
+        );
+    }
+    painter.text(
+        bar_origin + vec2(bar_width + 9.0, -2.0),
+        Align2::LEFT_TOP,
+        format!("{max:.2} A/mm²"),
+        FontId::new(10.5, theme::family_mono()),
+        theme::TEXT,
+    );
+    painter.text(
+        bar_origin + vec2(bar_width + 9.0, bar_height + 1.0),
+        Align2::LEFT_BOTTOM,
+        "0.00 A/mm²",
+        FontId::new(10.5, theme::family_mono()),
+        theme::TEXT_DIM,
+    );
+    painter.text(
+        card.left_bottom() + vec2(10.0, -9.0),
+        Align2::LEFT_BOTTOM,
+        format!("{layer} · DC layer"),
         FontId::new(9.0, egui::FontFamily::Proportional),
         theme::TEXT_MUTED,
     );

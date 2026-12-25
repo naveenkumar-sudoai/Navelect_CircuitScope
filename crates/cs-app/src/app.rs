@@ -24,6 +24,7 @@ use crate::view2d::BoardSide;
 use crate::view3d::ViewPreset;
 use crate::widgets::{accent_button, ghost_button, toggle_button};
 use crate::workspace::{LeftTab, ViewMode};
+use circuitscope_analysis::{CurrentPadOption, current_net_pads, solve_current};
 
 #[derive(Debug, Clone, Default)]
 pub struct PowerStartupOptions {
@@ -48,6 +49,27 @@ impl PowerStartupOptions {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct CurrentStartupOptions {
+    pub net: Option<String>,
+    pub source: Option<String>,
+    pub sink: Option<String>,
+    pub current_a: Option<f64>,
+    pub grid_mm: Option<f64>,
+    pub solve: bool,
+}
+
+impl CurrentStartupOptions {
+    pub fn is_empty(&self) -> bool {
+        self.net.is_none()
+            && self.source.is_none()
+            && self.sink.is_none()
+            && self.current_a.is_none()
+            && self.grid_mm.is_none()
+            && !self.solve
+    }
+}
+
 pub struct LaunchOptions {
     pub project: Option<PathBuf>,
     pub view: ViewMode,
@@ -68,6 +90,7 @@ pub struct LaunchOptions {
     pub analyze_signal: bool,
     pub waveform: Option<PathBuf>,
     pub power_startup: PowerStartupOptions,
+    pub current_startup: CurrentStartupOptions,
 }
 
 enum LoadState {
@@ -121,6 +144,7 @@ pub struct CircuitScopeApp {
     initial_analyze_signal: bool,
     initial_waveform: Option<PathBuf>,
     initial_power_startup: PowerStartupOptions,
+    initial_current_startup: CurrentStartupOptions,
     initial_display_pending: bool,
     frame_index: u64,
 }
@@ -154,7 +178,8 @@ impl CircuitScopeApp {
             || options.analysis_mode.is_some()
             || options.analyze_signal
             || options.waveform.is_some()
-            || !options.power_startup.is_empty();
+            || !options.power_startup.is_empty()
+            || !options.current_startup.is_empty();
         let mut app = Self {
             document: None,
             view_mode: options.view,
@@ -180,6 +205,7 @@ impl CircuitScopeApp {
             initial_analyze_signal: options.analyze_signal,
             initial_waveform: options.waveform,
             initial_power_startup: options.power_startup,
+            initial_current_startup: options.current_startup,
             initial_display_pending,
             frame_index: 0,
         };
@@ -337,6 +363,12 @@ impl CircuitScopeApp {
                         launch_errors.extend(apply_power_startup(
                             &mut document,
                             &self.initial_power_startup,
+                        ));
+                    }
+                    if !self.initial_current_startup.is_empty() {
+                        launch_errors.extend(apply_current_startup(
+                            &mut document,
+                            &self.initial_current_startup,
                         ));
                     }
                     self.initial_display_pending = false;
@@ -903,6 +935,138 @@ fn apply_power_startup(document: &mut Document, startup: &PowerStartupOptions) -
     errors
 }
 
+fn apply_current_startup(document: &mut Document, startup: &CurrentStartupOptions) -> Vec<String> {
+    let mut errors = Vec::new();
+    if startup.is_empty() {
+        return errors;
+    }
+    document.analysis.mode = AnalysisMode::PowerIntegrity;
+    let board = &document.project.board;
+    let pi = &mut document.analysis.pi;
+    let Some(net) = startup.net.as_deref() else {
+        errors.push("Current-distribution options require --current-net <NET>.".to_owned());
+        return errors;
+    };
+    if !board.nets.contains_key(net) {
+        errors.push(format!(
+            "Current-analysis net `{net}` was not found in the board."
+        ));
+        return errors;
+    }
+    pi.set_net(board, net);
+    let mut input_error = false;
+    if let Some(current_a) = startup.current_a {
+        if current_a.is_finite() && current_a > 0.0 {
+            pi.current_a = current_a;
+        } else {
+            errors.push("Current must be finite and greater than zero.".to_owned());
+            input_error = true;
+        }
+    }
+    if let Some(grid_mm) = startup.grid_mm {
+        if grid_mm.is_finite() && grid_mm > 0.0 {
+            pi.settings.grid_mm = grid_mm;
+        } else {
+            errors.push("Current-distribution grid must be greater than zero.".to_owned());
+            input_error = true;
+        }
+    }
+    let pads = current_net_pads(board, net);
+    let mut set_source = startup.source.is_some();
+    let mut set_sink = startup.sink.is_some();
+    if let Some(spec) = startup.source.as_deref() {
+        match startup_pad_option(&pads, spec) {
+            Ok(pad) => pi.source = Some(pad),
+            Err(error) => {
+                errors.push(error);
+                set_source = false;
+                input_error = true;
+            }
+        }
+    }
+    if let Some(spec) = startup.sink.as_deref() {
+        match startup_pad_option(&pads, spec) {
+            Ok(pad) => pi.sink = Some(pad),
+            Err(error) => {
+                errors.push(error);
+                set_sink = false;
+                input_error = true;
+            }
+        }
+    }
+    if set_source && !set_sink && pi.sink.as_ref() == pi.source.as_ref() {
+        pi.sink = pi
+            .source
+            .as_ref()
+            .and_then(|source| alternative_pad(&pads, source));
+    }
+    if set_sink && !set_source && pi.source.as_ref() == pi.sink.as_ref() {
+        pi.source = pi
+            .sink
+            .as_ref()
+            .and_then(|sink| alternative_pad(&pads, sink));
+    }
+    if startup.solve && !input_error {
+        match pi.request() {
+            Ok(request) => match solve_current(board, &request) {
+                Ok(result) => pi.apply_result(result),
+                Err(error) => {
+                    let error = error.to_string();
+                    pi.error = Some(error.clone());
+                    errors.push(error);
+                }
+            },
+            Err(error) => {
+                pi.error = Some(error.clone());
+                errors.push(error);
+            }
+        }
+    }
+    errors
+}
+
+fn startup_pad_option(
+    pads: &[CurrentPadOption],
+    specification: &str,
+) -> Result<CurrentPadOption, String> {
+    let specification = specification.trim();
+    let (reference, pad) = match specification.split_once(':') {
+        Some((reference, pad)) => (reference.trim(), Some(pad.trim())),
+        None => (specification, None),
+    };
+    if reference.is_empty() {
+        return Err("Current terminal must be REF:PAD or REF.".to_owned());
+    }
+    let matches = pads
+        .iter()
+        .filter(|candidate| {
+            candidate.reference.eq_ignore_ascii_case(reference)
+                && pad.is_none_or(|pad| candidate.pad == pad)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    match matches.len() {
+        0 => Err(format!(
+            "Current terminal `{specification}` was not found on the selected net."
+        )),
+        1 => Ok(matches.into_iter().next().unwrap()),
+        _ => Err(format!(
+            "Current terminal `{specification}` matches multiple pads; use REF:PAD."
+        )),
+    }
+}
+
+fn alternative_pad(
+    pads: &[CurrentPadOption],
+    selected: &CurrentPadOption,
+) -> Option<CurrentPadOption> {
+    pads.iter()
+        .find(|pad| {
+            pad.footprint_index != selected.footprint_index || pad.pad_index != selected.pad_index
+        })
+        .cloned()
+}
+
 fn choose_drop_path(paths: &[PathBuf]) -> Option<PathBuf> {
     if paths.is_empty() {
         return None;
@@ -1158,5 +1322,35 @@ mod tests {
         let errors = apply_power_startup(&mut document, &missing);
         assert_eq!(errors.len(), 1);
         assert!(errors[0].contains("DOES_NOT_EXIST"));
+    }
+
+    #[test]
+    fn current_startup_maps_terminals_and_solves_the_fixture_net() {
+        let mut document = Document::new(fixture_project());
+        let startup = CurrentStartupOptions {
+            net: Some("VCC".to_owned()),
+            source: Some("R1:1".to_owned()),
+            sink: Some("C1:2".to_owned()),
+            current_a: Some(0.1),
+            grid_mm: Some(0.5),
+            solve: true,
+        };
+        let errors = apply_current_startup(&mut document, &startup);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(document.analysis.mode, AnalysisMode::PowerIntegrity);
+        let result = document
+            .analysis
+            .pi
+            .result
+            .as_ref()
+            .expect("fixture VCC should solve");
+        assert!(result.two_terminal_voltage_drop_v.unwrap() > 0.0);
+        assert!(result.power_balance_error_w.abs() < 1.0e-9);
+        assert!(document.analysis.visible_current().is_some());
+        document.analysis.mode = AnalysisMode::SignalIntegrity;
+        assert!(document.analysis.visible_current().is_none());
+        document.analysis.mode = AnalysisMode::PowerIntegrity;
+        document.analysis.pi.overlay = false;
+        assert!(document.analysis.visible_current().is_none());
     }
 }

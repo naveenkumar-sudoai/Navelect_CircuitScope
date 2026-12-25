@@ -123,6 +123,10 @@ cargo run --release -- board.kicad_pcb --view 3d --scene stack \
 - Any new loss model needs its formula, required inputs, analytic tests,
   negative-input handling, completeness/partial-result flags and a visible
   source label. Unmodelled terms must be reported, not silently assumed zero.
+- Current-distribution changes need resistor-network/barrel analytic checks or
+  an independent reference, explicit source/sink boundary conditions and clear
+  exclusions; never approximate a board with one lumped resistor or infer
+  operating current from a net name.
 - Add small synthetic BOM/workbook/waveform fixtures for parser behavior.
   Provider/datasheet network work must be optional and provenance-preserving.
 - Keep the Power Analysis UI limitations text in sync with the implemented

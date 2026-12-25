@@ -397,6 +397,40 @@ temperature or sign-off. Cancellation, retained run workspaces and a generic
 external-adapter contract remain outstanding. The SGP40 validation and the
 2D/3D difference are documented in `docs/VALIDATION.md`.
 
+## ADR-0019 — First-party per-layer DC sheet-current engine and Power Integrity workspace
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** A lumped resistor or a single “trace width” estimate would not
+show current sharing, plane spreading, via bottlenecks or voltage drop. KiPI
+is a close workflow reference, but it is alpha, GPL-3.0-or-later and depends on
+the Triangle mesher, whose terms prevent blind redistribution. The product
+needs a controllable first-party DC model that uses actual selected-net
+geometry and stackup, while keeping AC/field solvers as future work.
+
+**Decision:** Implement `cs-analysis::current` as a per-layer resistive-sheet
+finite-volume network. For one selected net it rasterizes tracks, pads, filled
+zones and vias, computes harmonic in-plane cell conductances, adds plated via
+and through-hole-pad barrel resistances using copper-layer center distances
+from the stackup, applies prescribed source/sink terminal currents, and solves
+the sparse Laplacian with Jacobi-preconditioned conjugate gradients. The
+public request supports signed balanced multi-terminal injections; the
+app/CLI currently exposes one source and one sink. Results include terminal
+voltages, drop/resistance, layer and barrel loss, per-cell/per-layer current
+density, maxima and explicit excluded-island diagnostics. The UI adds a
+Power Integrity workspace with a background solve and selectable-layer 2D
+overlay. Netless copper graphics, drill holes in the in-plane sheet, component
+pins/solder, AC/skin/proximity effects, inductance, transients and 3D density
+rendering are explicitly outside this model.
+
+**Consequences:** CircuitScope can now compare copper paths, voltage drop,
+current density and multilayer sharing from actual net geometry without
+linking an external current solver. The analytic straight-trace and through-via
+tests and SGP40 `/VCC`/`GND` runs are recorded in `docs/VALIDATION.md`. The
+model is not sign-off quality, cannot cancel an in-flight solve, and still needs
+multi-terminal UI, AC/transient and independent field-solver validation.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose

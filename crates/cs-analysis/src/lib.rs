@@ -6,6 +6,7 @@
 //! Nothing here invents missing physical inputs.
 
 pub mod components;
+pub mod current;
 pub mod operating_point;
 pub mod power;
 pub mod power_stage;
@@ -15,6 +16,11 @@ pub mod thermal;
 pub use components::{
     ComponentClass, ComponentConnection, ComponentInventory, ComponentRecord, Confidence,
     DataSource, InventoryStats, ProvenancedText, TopologyHypothesis, build_component_inventory,
+};
+pub use current::{
+    CurrentAssessment, CurrentError, CurrentPadOption, CurrentRequest, CurrentResult,
+    CurrentSettings, CurrentTerminal, CurrentTerminalResult, assess_current, current_net_pads,
+    solve_current,
 };
 pub use operating_point::{
     ComponentCurrentSuggestion, CurrentApplyReport, CurrentQuantity, OperatingMode,

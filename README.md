@@ -10,14 +10,17 @@ decoration.
 
 ![Navelect CircuitScope welcome screen](docs/images/welcome.png)
 
-> **Power-analysis preview (0.1.0).** Import, structural validation, 2D/3D
+> **Power-analysis and current-distribution preview (0.1.0).** Import, structural validation, 2D/3D
 > visualisation, board-plane thermal, first-order signal integrity and a power
 > project-understanding/loss workflow are implemented. The power slice reads
 > schematic symbols and BOM tables (CSV/TSV/XLSX), extracts KiCad schematic
 > connectivity through `kicad-cli`, recognizes supported power stages from the
 > pin/net graph, estimates ideal-CCM operating currents, computes first-order
 > component losses, imports LTspice CSV/TXT waveforms and can feed the
-> resulting losses into the thermal solver. An optional KiTherm adapter can
+> resulting losses into the thermal solver. A Power Integrity workspace
+> computes steady-state DC current distribution, voltage drop and copper loss
+> from actual net copper and stackup, with a per-layer current-density overlay.
+> An optional KiTherm adapter can
 > run a real 3D Gmsh/SPARTA-or-SciPy board/package thermal case. It is not a
 > full circuit simulator, datasheet/provider extraction system, CFD/EM suite
 > or manufacturing sign-off. Every displayed physical value comes from a
@@ -76,6 +79,11 @@ decoration.
   first-order MOSFET conduction/switching/gate-drive, diode, inductor DCR,
   capacitor ESR and resistor I²R models with breakdown and partial-result
   warnings.
+- **Power Integrity / DC current distribution** — a dedicated PI workspace
+  solves a per-layer sheet-current network built from the selected net's
+  tracks, pads, filled zones and vias. It reports source/sink terminal
+  voltages, equivalent resistance, in-plane and barrel copper loss, per-layer
+  current-density maxima and a selectable 2D current-density overlay.
 - **LTspice waveform workflow** — import LTspice text/CSV exports, choose the
   time-aligned voltage and current signals, inspect sample count/time window
   and RMS current, and assign the signed average V×I dissipation to a selected
@@ -139,6 +147,16 @@ decoration.
   synchronous buck/boost, and splits current equally among parallel main
   inductors without DCR/current-sharing data. It never infers missing terminal
   conditions or device parameters.
+- **Current-distribution scope** — the Power Integrity model is a steady-state
+  DC sheet-current solver. The UI/CLI uses one source and one sink on a
+  selected net; the engine request supports balanced signed multi-terminal
+  injections but that is not exposed yet. Current enters at the pad-center cell
+  on each pad's topmost copper layer. Netless copper graphics, component pins,
+  solder/contact resistance, frequency-dependent skin/proximity effects,
+  inductance, dielectric loss and thermal feedback are not modeled. Drill
+  holes are not removed from in-plane pad/via copper; vertical barrels use the
+  configured plating thickness. The 2D view can show one selected-layer
+  current-density overlay; the 3D scene does not render current density yet.
 - **KiTherm adapter scope** — external KiTherm runs use a temporary copy,
   default KiTherm mesh/material/package settings, mapped powers/ambient/h and
   the installed solver (SPARTA or SciPy through KiTherm). Elmer selection,
@@ -206,7 +224,7 @@ circuitscope [PROJECT] [OPTIONS]
       --convection <W/M2K>   per-surface convection coefficient (default 10)
       --grid <MM>            thermal grid cell size (default 0.5 mm)
       --solve-thermal        run the board-level steady-state thermal solver
-      --analysis <thermal|signal|power>
+      --analysis <thermal|signal|power|pi>
                              initial simulation mode
       --vin <V>              power-stage input voltage
       --vout <V>             power-stage output voltage
@@ -218,6 +236,14 @@ circuitscope [PROJECT] [OPTIONS]
                              select an inventory part in Power Analysis
       --analyze-signal       run the first-order microstrip signal analysis
       --waveform <PATH>      load an LTspice CSV/TXT waveform into Power analysis
+      --current-net <NET>    select a net for Power Integrity DC analysis
+      --current-source <REF:PAD>
+                             current-injection terminal
+      --current-sink <REF:PAD>
+                             current-withdrawal terminal
+      --current-a <A>        terminal current (default 1 A)
+      --current-grid <MM>    current-distribution grid (default 0.5 mm)
+      --solve-current        run the DC current-distribution solver
   -h, --help
   -V, --version
 ```
@@ -240,6 +266,11 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --select net:/VCC \
 circuitscope board.kicad_pcb --view 2d --panel analysis --select ref:Q1 \
   --analysis power --waveform ltspice_export.csv
 
+# DC current distribution with a source/sink boundary condition
+circuitscope board.kicad_pcb --view 2d --panel analysis --analysis pi \
+  --current-net GND --current-source J2:1 --current-sink C1:2 \
+  --current-a 0.1 --current-grid 0.25 --solve-current
+
 # Four-switch operating-point estimate (also selects a schematic-only part)
 circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
   --vin 24 --vout 12 --iout 5 --fsw 100000 --power-component Q1
@@ -250,7 +281,7 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
 ```text
 cs-core      UI-independent board model, units, validation findings
 cs-kicad     S-expression reader + board/schematic/BOM import + KiCad netlist extraction
-cs-analysis  thermal, SI, connectivity/topology, operating-point and loss engines (no UI)
+cs-analysis  thermal, SI, DC current distribution, connectivity/topology, operating-point and loss engines (no UI)
 cs-engines   optional external-process adapters (currently KiTherm 3D thermal)
 cs-app       eframe/egui workbench, 2D canvas, wgpu 3D renderer, inspector
 ```
@@ -305,6 +336,15 @@ temperature. The independent 2D board-plane solver reports 67.28–78.29 °C
 (average 69.62 °C); those are different models/domains, not two estimates of
 the same temperature.
 
+DC current distribution was also exercised on SGP40-D-R4. For `/VCC` from
+J2 pad 2 to C1 pad 1 at 0.1 A (0.25 mm grid), the solver reports 778 active
+copper nodes, 10.097 mΩ, 1.010 mV drop, 101 µW copper loss and 13.20 A/mm²
+peak in-plane density. For `GND` from J2 pad 1 to C1 pad 2 at the same
+current/grid, it reports 13,471 nodes, 4.374 mΩ, 437 µV drop, 44 µW loss
+(14 µW in vertical barrels), 4.94 A/mm² peak in-plane density and
+3.86 A/mm² peak barrel/via density. The analytic straight-trace and
+through-via tests check the resistance, loss and current-density equations.
+
 The rotation and back-side placement convention was verified by checking that
 imported pad centres land near same-net track endpoints/vias across real
 boards: 74.3 %, 66.8 % and 90.3 % of the testable pad centres respectively.
@@ -323,15 +363,25 @@ cargo test -p circuitscope-analysis \
 
 CIRCUITSCOPE_KITHERM_TEST_BOARD=/path/to/board.kicad_pcb \
   cargo test -p circuitscope-engines optional_external_kitherm_run -- --nocapture
+
+CIRCUITSCOPE_CURRENT_TEST_BOARD=/path/to/board.kicad_pcb \
+CIRCUITSCOPE_CURRENT_TEST_NET=/VCC \
+CIRCUITSCOPE_CURRENT_TEST_SOURCE_REF=J2 \
+CIRCUITSCOPE_CURRENT_TEST_SOURCE_PAD=2 \
+CIRCUITSCOPE_CURRENT_TEST_SINK_REF=C1 \
+CIRCUITSCOPE_CURRENT_TEST_SINK_PAD=1 \
+  cargo test -p circuitscope-analysis \
+  current::tests::optional_external_current_board -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **99 tests**, all passing. The suite now covers
+At the 0.1.0 snapshot this is **109 tests**, all passing. The suite now covers
 analytical thermal balance, microstrip/reflection waveforms, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform
-normalization, a real headless KiTherm 3D thermal path and the
-loss-to-thermal workflow in addition to the foundation tests. With Rust 1.101.0,
+normalization, analytic and real-board DC current distribution, a real
+headless KiTherm 3D thermal path and the loss-to-thermal workflow in addition
+to the foundation tests. With Rust 1.101.0,
 `cargo fmt --all -- --check` and
 `cargo clippy --workspace --all-targets -- -D warnings` also pass.
 

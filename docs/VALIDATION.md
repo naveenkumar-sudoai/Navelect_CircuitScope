@@ -1,13 +1,13 @@
 # Validation Log
 
-**Snapshot:** 2026-12-25 · v0.1.0 power-analysis preview<br>
+**Snapshot:** 2026-12-25 · v0.1.0 power-analysis and current-distribution preview<br>
 **Environment:** Fedora Linux 44, Rust stable 1.101.0, `kicad-cli` 10.0.9,
 optional KiTherm v0.3.0 + Gmsh 4.15.2 + SPARTA 0.3.9 (GPU), Mesa llvmpipe software Vulkan
 (no hardware DRM device in the session).
 
 This log records what was actually verified for import, geometry, rendering,
 interaction and the current first-order analysis/power slices. The thermal,
-signal-integrity and power-loss checks below validate narrow models against
+signal-integrity, DC-current and power-loss checks below validate narrow models against
 analytical cases, encoded examples and fixture/UI wiring; they are **not**
 sign-off, measurement validation or full-physics solver validation.
 
@@ -19,7 +19,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **99 tests passed, 0 failed**.
+Result at the snapshot: **109 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -36,23 +36,28 @@ Coverage by area:
   microstrip/reflection/extraction/reference-coverage cases (10 tests),
   component inventory/connectivity (3 tests), connectivity topology
   recognition (3 tests), ideal-CCM operating point (6 tests), operating/loss
-  (6 tests) and LTspice waveform cases (6 tests).
+  (6 tests), LTspice waveform cases (6 tests) and DC current-distribution
+  analytics/terminal handling (6 tests).
 - `cs-app`: polygon-with-holes/islands, pad shapes/rotation, 2D hit-testing,
   2D bottom-view coordinate round-trip, 3D ray-AABB and projected picking,
   scene generation for board/stack, visibility switching, selection/net
   highlight, automation selection specs, drop entry selection, thermal
   overlay/mode gating, selected-net resolution and signal-analysis wiring,
   Power Analysis state/loss application, waveform loading, power-startup
-  options, thermal KiTherm request mapping and loss-to-thermal wiring (24 tests).
+  options, thermal KiTherm request mapping, current-startup mapping, PI
+  selection/request construction, background current solve and loss-to-thermal
+  wiring (27 tests).
 - `cs-engines`: duplicate-power aggregation, mapped convention boundaries and
   one opt-in real KiTherm execution (3 tests).
-- binary/CLI: display, thermal, signal-integrity, power and waveform option
-  parsing, power operating conditions and invalid-value rejection (8 tests).
+- binary/CLI: display, thermal, signal-integrity, power, waveform and Power
+  Integrity option parsing, power operating conditions, current conditions and
+  invalid-value rejection (9 tests).
 
 The optional real-board test returns early if `CIRCUITSCOPE_REFERENCE_PCB` is
 unset; the optional reference power-project test similarly uses
-`CIRCUITSCOPE_REFERENCE_POWER_BOARD`, and the KiTherm test uses
-`CIRCUITSCOPE_KITHERM_TEST_BOARD`. They are included in the 99 count.
+`CIRCUITSCOPE_REFERENCE_POWER_BOARD`, the KiTherm test uses
+`CIRCUITSCOPE_KITHERM_TEST_BOARD`, and the current-distribution test uses
+`CIRCUITSCOPE_CURRENT_TEST_BOARD`. They are included in the 109 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -193,6 +198,22 @@ The automated analysis checks are:
 - The adapter records KiTherm/Gmsh/solver/backend/mesh provenance and keeps
   the result distinct from the board-plane solver.
 
+### DC current distribution
+
+- Analytic straight-trace tests use a synthetic net on the fixture outline with
+  pad/track geometry aligned to the finite-volume grid. They check
+  `R = L/(σwt)`, `V = IR`, `P = I²R`, `J = I/(wt)`, terminal voltage and
+  current density at terminal/interior cells to relative 1e-6.
+- A two-layer via test checks the plated-barrel resistance from
+  `(drill/2 + plating)² − (drill/2)²`, the stackup copper-layer-center
+  distance, vertical loss, barrel current density and layer continuity.
+- Rejection tests cover unbalanced currents and terminals on disconnected
+  copper. Terminal-pad listing, balanced two-terminal request construction,
+  the background solve and CLI current flags are covered.
+- Energy balance (`terminal power − edge/barrel loss`) is checked on the
+  analytic and real-board cases; excluded isolated copper is counted and
+  reported rather than silently energized.
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -241,6 +262,19 @@ ambient 25 °C and top/bottom convection 10 W/m²K. The run used 25,693 nodes /
 67.28–78.29 °C (average 69.62 °C). These are different models/domains, not
 competing values for one defined junction temperature.
 
+**DC current distribution, SGP40-D-R4 (0.25 mm grid, 0.1 A):**
+
+- `/VCC`, J2 pad 2 → C1 pad 1: 778 active copper nodes, 10.097 mΩ, 1.010 mV,
+  101 µW copper loss, 13.20 A/mm² peak in-plane density on F.Cu, zero modeled
+  barrel current, 345 CG iterations (relative residual 9.77e-10).
+- `GND`, J2 pad 1 → C1 pad 2: 13,471 active nodes, 4.374 mΩ, 437 µV, 44 µW
+  total loss with 14 µW in vertical barrels, 4.94 A/mm² peak in-plane density
+  and 3.86 A/mm² peak barrel/via density, 1165 iterations (relative residual
+  9.58e-10).
+- Both runs satisfy terminal-power/copper-loss balance to better than 1e-9 W.
+  These are internal-consistency and analytic-model checks, not validation
+  against an independent field solver or measurement.
+
 ## 5. Visual/interactive QA
 
 The real application was launched and viewport screenshots were captured via
@@ -264,6 +298,10 @@ Checked states:
   thermal heatmap.
 - Thermal panel with the first-party board-plane result and the KiTherm 3D
   engine section (not yet engine-checked in the screenshot state).
+- Power Integrity workspace on SGP40 `GND`: 0.1 A, 0.25 mm grid, J2 pad 1 as
+  source and C1 pad 2 as sink, solved through the CLI startup path; the 2D
+  F.Cu current-density overlay, legend, terminal/layer tables and warnings are
+  visible.
 
 State/CLI checks (these use the same document operations as the UI controls):
 
@@ -332,6 +370,10 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
 - the KiTherm Check engine and Run KiTherm 3D buttons; the adapter was run
   directly through its opt-in test, while the button/background polling path
   was not pointer-automated in this session;
+- the Power Integrity net/pad combos, Solve button, overlay-layer combo and
+  overlay checkbox; the screenshot path exercised the CLI startup/solve route
+  and the 2D rendering, while the full in-UI control flow was not
+  pointer-automated;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);
@@ -387,6 +429,10 @@ some show external user projects. Do not publish those without permission.
   process and retained run workspaces; only the fixed-convection steady-state
   default path was exercised. KiTherm source/body temperatures are not a
   datasheet-grounded junction-temperature validation.
+- DC current distribution against an independent field solver or hardware
+  measurement, AC/skin-effect/transient current, three-dimensional current-
+  density rendering, multi-terminal UI operation, drill-hole removal from
+  in-plane copper, component-pin/solder resistance and netless copper graphics.
 - Diode-rectified/topology variants beyond the supported four-switch and
   synchronous buck/boost recognition (diode-rectified, transformer-isolated,
   parallel-device, multi-stage/ambiguous networks).

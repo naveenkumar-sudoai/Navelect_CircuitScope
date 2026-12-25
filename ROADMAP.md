@@ -194,17 +194,34 @@ Still to do:
 
 ## Phase 4 — Current distribution and return paths
 
-**Status: Planned**
+**Status: Partial — DC selected-net sheet-current distribution, voltage drop, copper loss and a 2D current-density overlay implemented**
 
-- Current boundary conditions from operating profile/circuit simulation;
-  explicit user assumptions when unavailable.
-- DC/AC current-density solver adapter(s), copper plane/trace/via modelling,
-  voltage-drop extraction where inputs support it.
-- Animated flow only from calculated current-density/field results, never
-  guessed particles.
-- Net selection does not invent operating current.
-- Hotspot/bottleneck/loop inspection and return-path visualization.
-- Validation against resistor-network/analytical cases and a reference board.
+Implemented in this slice:
+
+- per-layer DC resistive sheet built from the selected net's tracks, pads,
+  filled zones and vias, with plated via/pad barrels and stackup copper layer
+  positions;
+- explicit prescribed source/sink terminal currents, balanced multi-terminal
+  engine request, Jacobi-preconditioned sparse CG solution, terminal/voltage-drop/
+  resistance results, in-plane and barrel loss, per-layer/per-cell density,
+  maxima and excluded-island diagnostics;
+- Power Integrity workspace with background solve, net/pad selection,
+  current/grid/material controls and selectable-layer 2D current-density
+  overlay;
+- CLI `--analysis pi` and `--current-*`/`--solve-current` options;
+- analytical straight-trace and through-via resistance/loss/current-density
+  checks plus real SGP40 `/VCC` and multilayer `GND` runs.
+
+Still to do:
+
+- Generate terminal currents from operating profiles/circuit results and expose
+  signed multi-terminal boundary conditions in the UI; do not invent current.
+- AC/skin/proximity, transient/switching current, temperature-dependent copper,
+  component pins/solder, drill-hole removal and 3D current-density rendering.
+- Via/barrel current-density tables and bottleneck/loop/return-path
+  visualization; animated flow only from calculated fields.
+- Validation against an independent field solver, resistor-network reference
+  and hardware measurements.
 
 ## Phase 5 — Parasitic extraction
 
@@ -266,10 +283,11 @@ remain fully functional without it.
 5. Persist operating profiles and loss entries; evolve the now-integrated
    KiTherm adapter with a generic external-adapter contract, cancellation,
    retained workspaces and Elmer/sweep options.
-6. Extend the current analysis slice: temperature-dependent loss models,
-   vertical/package thermal paths and transient cases; inner-layer stripline
-   and loss-aware signal integrity; then current-density and EM through
-   validated engines.
+6. Extend the analysis slice: temperature-dependent loss models, vertical/
+   package thermal paths and transient cases; inner-layer stripline and
+   loss-aware signal integrity; AC/skin-effect current distribution,
+   switching-loop/ringing/crosstalk and then parasitic/EM through validated
+   adapters.
 
 ## Cross-cutting definition of done
 

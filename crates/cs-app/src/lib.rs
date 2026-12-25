@@ -9,6 +9,7 @@ pub mod app;
 pub mod chrome;
 pub mod document;
 pub mod inspector;
+pub mod pi_ui;
 pub mod polygon;
 pub mod power_ui;
 pub mod renderer3d;
@@ -22,5 +23,5 @@ pub mod view3d;
 pub mod widgets;
 pub mod workspace;
 
-pub use app::{CircuitScopeApp, LaunchOptions, PowerStartupOptions};
+pub use app::{CircuitScopeApp, CurrentStartupOptions, LaunchOptions, PowerStartupOptions};
 pub use workspace::{LeftTab, ViewMode};

@@ -74,8 +74,21 @@ Implemented and verified in 0.1.0:
     ambient and top/bottom convection; results expose source Tmax, power
     balance, solver/mesh provenance, warnings and assumptions;
   - the KiTherm section in Thermal runs the job in the background and discards
-    stale results; cancellation/workspace retention and Elmer selection remain
-    future work.
+  stale results; cancellation/workspace retention and Elmer selection remain
+  future work.
+- Power Integrity / DC current-distribution slice:
+  - new `cs-analysis::current` per-layer sheet-current engine on selected-net
+    tracks, pads, filled zones and vias, with plated via/pad barrels, signed
+    prescribed terminal currents and a sparse CG solve;
+  - results cover terminal voltages, two-terminal/equivalent resistance,
+    in-plane and barrel copper loss, per-cell/per-layer current density,
+    maxima, excluded islands and warnings;
+  - new `PI` workspace with net/pad selection, background solve and
+    selectable-layer 2D current-density overlay; CLI `--analysis pi` and
+    `--current-*` options;
+  - limits: DC only, no skin/transient/inductance, drill holes not removed
+    in-plane, component pins/solder not modeled, UI/CLI one source+sink, 2D
+    overlay only.
 - Native file dialogs, background import jobs, screenshot QA mode.
 - Unit and integration tests including deterministic fixtures and optional
   external-board connectivity regression tests.
@@ -94,7 +107,9 @@ Implemented and verified in 0.1.0:
   cancellation/workspace retention and datasheet-grounded junction-temperature
   modeling. Optional KiTherm 3D steady-state source/package runs with fixed
   top/bottom convection are integrated; KiTherm is external.
-- Current-density, parasitic and full-wave electromagnetic solvers.
+- AC/skin-effect/transient current density, parasitic extraction, switching-
+  loop/EM solvers and three-dimensional current-density rendering; the DC
+  sheet-current engine and one-layer 2D overlay are integrated.
 - Inner-layer stripline, loss-aware/multi-port signal integrity, crosstalk and
   eye diagrams.
 - Report generation, saved profiles/loss entries/analysis runs and result
@@ -155,6 +170,7 @@ KiCad files ──► cs-kicad (project resolver + board/schematic/BOM + optiona
                 └── analysis state ──► cs-analysis
                                            ├── board-plane thermal solver
                                            ├── first-order microstrip SI
+                                           ├── DC current distribution
                                            └── connectivity/topology + losses
                                       cs-engines ──► optional KiTherm 3D thermal
 ```
@@ -203,7 +219,7 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 ├── crates/
 │   ├── cs-core/          domain model + geometry + validation
 │   ├── cs-kicad/         S-expression parser + board/schematic/BOM/netlist import
-│   ├── cs-analysis/      thermal/SI, topology/operating point and loss engines
+│   ├── cs-analysis/      thermal/SI/current, topology/operating point and loss engines
 │   ├── cs-engines/       optional external-process adapters (KiTherm 3D)
 │   └── cs-app/
 │       ├── src/          app, chrome, views, renderers, inspector, sidebar
@@ -230,10 +246,11 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
   `Mat4::look_at_rh`/`perspective_rh` helpers are gone.
 - **earcutr** for polygon/board-with-holes triangulation (ISC).
 - **First-party analysis** in `cs-analysis`: steady-state 2D board-plane
-  thermal finite volumes, zero-thickness microstrip plus an ideal lossless
-  transmission line, component reconciliation/provenance, topology/operating
-  point, operating profiles, first-order loss models and LTspice CSV
-  normalization. Netlist connectivity optionally invokes KiCad's `kicad-cli`;
+  thermal finite volumes, per-layer DC sheet-current distribution, zero-
+  thickness microstrip plus an ideal lossless transmission line, component
+  reconciliation/provenance, topology/operating point, operating profiles,
+  first-order loss models and LTspice CSV normalization. Netlist connectivity
+  optionally invokes KiCad's `kicad-cli`;
   the first-party physics models and core inspection need no external solver
   binary or network service. Optional higher-fidelity thermal runs go through
   `cs-engines` and an installed KiTherm/Gmsh/solver stack; other 3D/CFD/EM
@@ -279,6 +296,10 @@ CIRCUITSCOPE_REFERENCE_POWER_BOARD=/path/to/power.kicad_pcb \
 CIRCUITSCOPE_KITHERM_TEST_BOARD=/path/to/board.kicad_pcb \
   cargo test -p circuitscope-engines optional_external_kitherm_run -- --nocapture
 
+CIRCUITSCOPE_CURRENT_TEST_BOARD=/path/to/board.kicad_pcb \
+  cargo test -p circuitscope-analysis \
+  current::tests::optional_external_current_board -- --nocapture
+
 # QA frame capture (window still opens, then closes)
 cargo run --release -- board.kicad_pcb --view 3d \
   --scene stack --screenshot artifacts/stack.png
@@ -290,10 +311,10 @@ verification ran against Mesa `llvmpipe` software Vulkan because no hardware
 DRM device was exposed to the build session; the GPU code path is real but
 hardware performance has not been benchmarked.
 
-Verification tooling (`rustfmt` 1.11.0 and Clippy 0.1.100) was installed in an
-isolated rustup toolchain for the handoff because it was not present in the
-system Rust installation. `cargo fmt --check`, Clippy with `-D warnings`, and
-the 95-test workspace suite all passed.
+Verification tooling (`rustfmt` 1.12.0 and Clippy 0.1.101) is installed in an
+isolated rustup toolchain because it was not present in the system Rust
+installation. `cargo fmt --check`, Clippy with `-D warnings`, and the
+109-test workspace suite passed at this snapshot.
 
 `rfd`'s Linux backend uses the XDG desktop portal. On minimal systems without a
 portal, file dialogs can fail; drag-and-drop and the explicit path argument
@@ -325,6 +346,11 @@ verification.
   rejected rather than approximated.
 - The SI source/load/rise-time defaults are illustrative inputs, not extracted
   device or circuit models.
+- The DC current model is steady-state sheet conduction on selected-net copper.
+  It ignores skin/proximity effects, inductance, switching transients, thermal
+  feedback, component pins/solder, and netless copper graphics; drill holes
+  are not removed from in-plane pad/via copper. The UI/CLI uses one source and
+  one sink, and only a selectable-layer 2D current-density overlay exists.
 - No reports, saved analysis runs, project files or revision comparison exist.
 - No CI workflow or signed installers yet.
 - Application license is undecided (`UNLICENSED` in Cargo metadata). Font
@@ -365,8 +391,11 @@ verification.
    temperature-dependent loss models and transient/package paths; extend the
    now-integrated KiTherm adapter with cancellation, retained workspaces,
    Elmer/sweep selection and validation cases; then inner-layer stripline,
-   loss-aware signal integrity, current-density and EM adapters.
-4. After that, current-density/parasitics/EM adapters and reports.
+   loss-aware signal integrity, AC/skin-effect current and switching-loop
+   analysis.
+4. After that, FastHenry/FasterCap/openEMS-parasitic/EM adapters, revision
+   comparison, reports, optional AI assistance and the full workspace
+   reorganization.
 
 ## 11. Key reference links
 

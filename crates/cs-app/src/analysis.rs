@@ -5,7 +5,9 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
-use circuitscope_analysis::{ThermalResult, ThermalSettings, assess_thermal, solve_thermal};
+use circuitscope_analysis::{
+    CurrentResult, ThermalResult, ThermalSettings, assess_thermal, solve_thermal,
+};
 use circuitscope_core::{Board, ItemRef, LoadedProject};
 use circuitscope_engines::{
     KithermEnvironment, KithermRequest, KithermResult, kitherm_environment, run_kitherm,
@@ -13,6 +15,7 @@ use circuitscope_engines::{
 use eframe::egui::{self, Align, Button, Color32, FontId, Layout, RichText, Stroke, Ui, vec2};
 
 use crate::document::Document;
+use crate::pi_ui::PowerIntegrityState;
 use crate::power_ui::PowerAnalysisState;
 use crate::signal_ui::SignalIntegrityState;
 use crate::theme;
@@ -23,6 +26,7 @@ pub enum AnalysisMode {
     Thermal,
     SignalIntegrity,
     Power,
+    PowerIntegrity,
 }
 
 #[derive(Debug)]
@@ -35,6 +39,7 @@ pub struct AnalysisState {
     pub thermal_overlay: bool,
     pub si: SignalIntegrityState,
     pub power: PowerAnalysisState,
+    pub pi: PowerIntegrityState,
     pub kitherm_environment: Option<KithermEnvironment>,
     pub kitherm_environment_error: Option<String>,
     pub kitherm_result: Option<KithermResult>,
@@ -54,6 +59,7 @@ impl AnalysisState {
             thermal_overlay: true,
             si: SignalIntegrityState::default(),
             power: PowerAnalysisState::new(project),
+            pi: PowerIntegrityState::default(),
             kitherm_environment: None,
             kitherm_environment_error: None,
             kitherm_result: None,
@@ -70,6 +76,27 @@ impl AnalysisState {
         } else {
             None
         }
+    }
+
+    /// The current-density field that should be drawn in the 2D board view.
+    pub fn visible_current(&self) -> Option<(&CurrentResult, usize)> {
+        if self.mode != AnalysisMode::PowerIntegrity || !self.pi.overlay {
+            return None;
+        }
+        let result = self.pi.result.as_ref()?;
+        let layer = self
+            .pi
+            .overlay_layer
+            .as_deref()
+            .and_then(|name| result.layer_index(name))
+            .or_else(|| {
+                result
+                    .max_density_layer
+                    .as_deref()
+                    .and_then(|name| result.layer_index(name))
+            })
+            .unwrap_or(0);
+        Some((result, layer))
     }
 }
 
@@ -193,6 +220,9 @@ fn analysis_panel(
             if toggle_button(ui, "SI", analysis.mode == AnalysisMode::SignalIntegrity).clicked() {
                 analysis.mode = AnalysisMode::SignalIntegrity;
             }
+            if toggle_button(ui, "PI", analysis.mode == AnalysisMode::PowerIntegrity).clicked() {
+                analysis.mode = AnalysisMode::PowerIntegrity;
+            }
             if toggle_button(ui, "Thermal", analysis.mode == AnalysisMode::Thermal).clicked() {
                 analysis.mode = AnalysisMode::Thermal;
             }
@@ -222,6 +252,9 @@ fn analysis_panel(
         AnalysisMode::Power => {
             let power = crate::power_ui::show(ui, board, &mut analysis.power, selected_footprint);
             outcome.apply_power_thermal |= power.apply_thermal;
+        }
+        AnalysisMode::PowerIntegrity => {
+            crate::pi_ui::show(ui, board, &mut analysis.pi, selected_net);
         }
     }
     outcome

@@ -2,8 +2,8 @@
 
 > Research snapshot: **2026-12-24**, updated **2026-12-25** for the implemented
 > power-understanding/loss slice and optional KiTherm 3D thermal adapter.
-> `cs-analysis` contains a first-party
-> steady-state board-plane thermal solver, a first-order microstrip/
+> `cs-analysis` contains a first-party steady-state board-plane thermal solver,
+> a per-layer DC sheet-current solver, a first-order microstrip/
 > lossless-line signal-integrity model, component reconciliation/provenance and
 > first-order component loss models with LTspice CSV import. `cs-engines`
 > invokes an installed KiTherm/Gmsh/solver stack headlessly for 3D thermal
@@ -147,17 +147,26 @@ implements a first-order subset with explicit data requirements:
 
 ## 4. Current distribution and return paths
 
-No existing candidate is both mature and straightforward to redistribute:
+The current snapshot includes a first-party DC sheet-current engine
+(`cs-analysis::current`) rather than a KiPI dependency. It rasterizes one
+selected net's tracks, pads, filled zones and vias into per-layer resistive
+sheets, adds plated via/pad barrel resistance from the stackup, applies
+explicit terminal currents and solves a sparse Laplacian for voltage/current
+density/copper loss. It is a controlled 2.5D DC model, not a full 3D field
+solver and not a return-current coupling solver.
+
+No existing candidate for AC/field-level current distribution is both mature
+and straightforward to redistribute:
 
 - **KiPI** is closest in workflow but is an alpha, GPL-3.0-or-later, uses the
   Triangle mesher, and the author explicitly gives no accuracy assurances. Its
   `requirements.txt` includes `triangle`, whose own terms are not an
   open-source licence suitable for blind commercial distribution. Treat it as
   a reference design, not a bundled dependency.
-- A future CircuitScope DC engine should likely solve a 2.5D finite-element or
-  resistor-network model across copper layers, with via/pad conductances and
-  explicit source/sink currents. It can be implemented in Rust or an isolated
-  solver and validated against analytical resistor networks.
+- The implemented DC engine is validated against analytical straight-trace and
+  through-via cases and exercises `/VCC` and multilayer `GND` on SGP40. AC/skin/
+  proximity effects, transient current, drill-hole removal, component pins and
+  3D density rendering remain future work.
 - Operating current is an input, not a property of a net name. A selected net
   must show “operating current unknown” until the user supplies an operating
   condition/circuit result.
@@ -165,8 +174,8 @@ No existing candidate is both mature and straightforward to redistribute:
   guessed closest trace”. Any animation must be derived from the solved
   current-density/field.
 
-Phase 4 likely needs an adapter interface plus an optional external solver
-(e.g. an open-source FEM/FVM tool) rather than tying the product to KiPI.
+AC/field-level current distribution may need an adapter interface plus an
+optional external FEM/FVM tool rather than tying the product to KiPI.
 
 ## 5. Parasitic extraction
 
@@ -322,6 +331,13 @@ external stack:
   solver provenance. SGP40 validation used KiTherm v0.3.0, Gmsh 4.15.2 and
   SPARTA 0.3.9 GPU. Elmer selection, radiation/airflow/transient, cancellation
   and retained run workspaces are not implemented.
+- **DC current distribution:** a first-party per-layer sheet-current solver on
+  one selected net, with actual tracks/pads/filled zones/vias, plated barrels,
+  stackup copper layer positions, explicit source/sink currents,
+  Jacobi-preconditioned sparse CG, voltage drop/resistance, in-plane and barrel
+  loss, per-cell/per-layer density and a selectable-layer 2D overlay. It is DC
+  only and excludes skin/proximity, inductance, switching transients, component
+  pins/solder, netless copper graphics and drill-hole removal.
 - **Signal integrity:** selected-net outer-layer microstrip extraction from the
   stackup (zero-thickness conductor, nearest inward reference plane, coverage
   checks) and an ideal lossless transmission-line step response with
@@ -340,9 +356,10 @@ external stack:
   provider lookups, a persistent component DB, additional topologies and
   advanced temperature-aware/ripple-aware models are not implemented.
 - Most built-in UI/CLI analyses are main-thread computations with typed errors
-  and readiness blockers; KiTherm runs on a background thread with stale-input
-  rejection. The generic external-adapter contract, cancellation/progress,
-  persistent run records and caches remain future work.
+  and readiness blockers; DC current distribution and KiTherm run on background
+  threads with stale-input rejection, but without cancellation. The generic
+  external-adapter contract, progress, persistent run records and caches remain
+  future work.
 
 The microstrip equations are the common zero-thickness Hammerstad–Jensen
 design approximations, checked against the published worked example in
@@ -351,7 +368,7 @@ design approximations, checked against the published worked example in
 first-order estimate, not a full-wave extraction. See
 [docs/VALIDATION.md](docs/VALIDATION.md) for the exact test cases.
 
-The remaining capabilities described above (external solvers, field-level
+The remaining capabilities described above (external solvers, AC/field-level
 current-density, parasitics and EM) are still design targets.
 
 ## 10. References

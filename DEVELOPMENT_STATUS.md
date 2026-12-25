@@ -18,9 +18,12 @@ now extracted through `kicad-cli`, component pin/net data is attached to the
 inventory, and supported four-switch/synchronous power stages are recognized
 from that connectivity with ideal-CCM operating-point estimates. An optional
 external KiTherm adapter now runs real headless 3D thermal cases through
-KiTherm/Gmsh and its solver. These are deliberately narrow models with explicit
-limits; datasheet content, general CFD/radiation/airflow/transient thermal, EM,
-parasitic and current-density analysis are not implemented.
+KiTherm/Gmsh and its solver. A Power Integrity workspace and `cs-analysis`
+current engine solve steady-state DC sheet-current distribution on actual net
+copper with per-layer density, voltage drop, copper loss and a 2D overlay.
+These are deliberately narrow models with explicit limits; datasheet content,
+general CFD/radiation/airflow/transient thermal, EM and parasitic analysis are
+not implemented.
 
 The Phase 1 foundation is usable. It is not a completed product.
 
@@ -285,6 +288,43 @@ The Phase 1 foundation is usable. It is not a completed product.
   - an in-flight external process cannot yet be cancelled, and raw run
     workspaces are not retained.
 
+### Power Integrity / DC current distribution
+
+- `cs-analysis/src/current.rs`:
+  - builds one resistive sheet per copper layer from the selected net's
+    tracks, pads, filled zones and vias (netless copper graphics excluded), then
+    couples layers through plated via and through-hole-pad barrels;
+  - solves the sparse network with Jacobi-preconditioned conjugate gradients
+    under explicit prescribed-current terminals; the engine accepts signed,
+    balanced multi-terminal injections, while the UI/CLI currently exposes one
+    source and one sink;
+  - computes terminal voltages, two-terminal voltage drop/resistance,
+    equivalent resistance, in-plane per-layer loss, barrel loss, total copper
+    loss, per-cell and per-layer current density, maximum in-plane and
+    barrel/via density, terminal/layer summaries and solver diagnostics;
+  - uses stackup copper thickness and copper-layer z positions (falling back
+    to the configured copper thickness/evenly spaced planes when data is
+    missing), with explicit warnings, excluded-island counts and assumptions;
+  - rejects missing nets, disconnected terminals, unbalanced currents,
+    ambiguous pads, invalid stackups and oversized grids/nodes.
+- UI/CLI:
+  - new Power Integrity (`PI`) simulation mode with net, source/sink pad,
+    current, grid, copper-conductivity and via-plating controls;
+  - background solver thread with stale-input rejection (no cancellation yet),
+    result summary, terminal/layer tables, warnings and assumptions;
+  - selectable-layer 2D current-density overlay with current-density legend and
+    peak marker; the 3D scene does not render current density yet;
+  - CLI options `--analysis pi`, `--current-net`, `--current-source`,
+    `--current-sink`, `--current-a`, `--current-grid`, `--solve-current`.
+- Limits:
+  - DC sheet-current only: no skin/proximity effect, inductance, switching
+    transients, temperature dependence or dielectric/component/contact loss;
+  - drill holes are not removed from in-plane pad/via copper;
+  - current enters at the selected pad-center cell on its topmost copper layer;
+    component pins/solder are not modeled;
+  - one source/sink pair in the UI/CLI, no cancellation and no 3D density
+    overlay.
+
 ### Platform/operations
 
 - Background import thread (UI is not blocked by parsing).
@@ -297,7 +337,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 99 tests
+cargo test --workspace --locked      # 109 tests
 ```
 
 Current count after the last additions:
@@ -306,16 +346,17 @@ Current count after the last additions:
 - `cs-kicad` unit tests: 14 (including schematic/BOM/CSV/XLSX and netlist
   export/parser/root resolution); deterministic
   integration tests: 6.
-- `cs-analysis`: 38 tests (4 thermal, 10 signal-integrity/geometry, 3 component
+- `cs-analysis`: 44 tests (4 thermal, 10 signal-integrity/geometry, 3 component
   inventory, 3 power-stage recognition, 6 operating-point, 6 operating/loss and
-  6 LTspice-waveform).
+  6 LTspice-waveform, 6 current-distribution).
 - `cs-engines`: 3 tests (2 KiTherm adapter unit tests and 1 opt-in external
   KiTherm run).
-- `cs-app` library tests: 24.
-- Binary/CLI tests: 8.
-- **Total: 99**. Optional external-board, external-power-board and
-  external-KiTherm tests are included; they return early unless the matching
-  environment variable is set.
+- `cs-app` library tests: 27 (including current-startup mapping, PI selection/
+  request mapping and the background current-solve path).
+- Binary/CLI tests: 9.
+- **Total: 109**. Optional external-board, external-power-board,
+  external-KiTherm and external-current-board tests are included; they return
+  early unless the matching environment variable is set.
 
 Tests cover:
 
@@ -356,6 +397,11 @@ Tests cover:
   conditions/component selection.
 - KiTherm adapter boundary/source mapping, duplicate-power aggregation and
   opt-in real engine execution.
+- Current-network analytics: straight trace versus
+  `R = L/(σwt)` and `J = I/(wt)`, through-via barrel resistance, unbalanced/
+  disconnected terminal rejection, terminal-pad listing and opt-in real-board
+  execution. App tests cover default pad selection, background solve and CLI
+  current flags.
 
 External-board smoke/regression checks (`CIRCUITSCOPE_REFERENCE_PCB`) were run
 against:
@@ -418,15 +464,23 @@ Real-board checks run through the application at this snapshot:
   the 0.5 W power balance. The independent 2D board-plane result for the same
   heat input is 67.28–78.29 °C (average 69.62 °C) — a different model/domain,
   not a contradiction of the KiTherm result.
+- **DC current distribution, SGP40-D-R4:** with a 0.25 mm grid and 0.1 A,
+  `/VCC` from J2 pad 2 to C1 pad 1 solved 778 active copper nodes; 10.097 mΩ,
+  1.010 mV two-terminal drop, 101 µW copper loss and 13.20 A/mm² peak in-plane
+  density. `GND` from J2 pad 1 to C1 pad 2 solved 13,471 nodes; 4.374 mΩ,
+  437 µV drop, 44 µW total copper loss (14 µW in vertical barrels), 4.94 A/mm²
+  peak in-plane density and 3.86 A/mm² peak barrel/via density. The analytic
+  straight-trace and through-via tests match `R = L/(σwt)`, `J = I/(wt)` and
+  the plated-barrel resistance.
 
 Additional verification in the handoff environment:
 
 - `cargo check --workspace --locked` with `RUSTFLAGS="-D warnings"` completed
   cleanly.
-- A final release build (`cargo build --release --locked -p circuitscope`)
-  containing the connectivity/topology/operating-point and prior analysis
-  slices completed and was
-  installed to `~/.local`. `cargo test --workspace --locked` passed all 95 tests.
+- A release build (`scripts/install-local.sh`) containing connectivity/
+  topology/operating-point, the optional KiTherm adapter and the DC
+  current-distribution/Power Integrity slices completed and was installed to
+  `~/.local`. `cargo test --workspace --locked` passed all 109 tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
   desktop entry passes `desktop-file-validate`. The installed launcher uses
@@ -437,7 +491,10 @@ Additional verification in the handoff environment:
   --analyze-signal`) and Power Analysis (`--analysis power --waveform` on the
   synthetic fixture) on the SGP40-D-R4 board, plus a connectivity/topology
   Power Analysis run on the four-switch project with `--vin 24 --vout 12
-  --iout 5 --fsw 100000 --power-component Q1`, all with exit code 0.
+  --iout 5 --fsw 100000 --power-component Q1`. The new release also completed
+  installed `--screenshot` runs for the Thermal panel with the KiTherm engine
+  section and Power Integrity overlays for `/VCC` (J2→C1) and `GND` (J2→C1)
+  at 0.1 A / 0.25 mm, all with exit code 0.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -478,6 +535,9 @@ captured for:
   identification and 24 V→12 V / 5 A condition fields;
 - Thermal panel with KiTherm 3D engine section and the first-party board-plane
   result/heatmap;
+- Power Integrity workspace and F.Cu current-density overlay on SGP40 `GND`
+  (J2 pad 1 → C1 pad 2, 0.1 A, 0.25 mm grid), showing the result summary,
+  terminal/layer tables and current-density legend;
 - 4-layer `sneaky_assistant` board: 2D and 3D exploded stack;
 - valid empty board;
 - bad path error state.
@@ -514,7 +574,9 @@ compositing were exercised; performance on real GPUs is not benchmarked.
   source/package operation is integrated separately; Elmer selection,
   adaptive/airflow experiments, run cancellation and retained workspaces are
   not.
-- Current-density, parasitic-extraction and full-wave electromagnetic solvers.
+- AC/skin-effect/transient current-density, parasitic-extraction and full-wave
+  electromagnetic solvers; the DC sheet-current distribution and one-layer 2D
+  current-density overlay are integrated separately.
 - Inner-layer stripline, coplanar coupling, conductor-thickness/dispersion/
   loss-aware signal integrity, crosstalk and eye diagrams.
 - Result caches, report generation and persistence of profiles/loss entries/
@@ -577,6 +639,15 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 19. The KiTherm source/body temperature is not a datasheet junction
     temperature. Package/die/interface semantics must be matched to the part
     and thermal stack before using it for a design limit.
+20. The DC current model does not remove drill holes from in-plane pad/via
+    copper, does not include component pins, solder/contact resistance, skin/
+    proximity effects, inductance, dielectric loss or thermal feedback. The
+    UI/CLI exposes one source and one sink; the background solve cannot be
+    cancelled, and only a selectable-layer 2D current-density overlay exists
+    (not 3D). Netless copper graphics are excluded.
+21. Current-distribution accuracy beyond the analytic straight-trace/via cases
+    and internal energy balance has not been validated against an independent
+    field solver or measurement. It is not a sign-off current-density tool.
 
 ## Immediate next steps
 
@@ -591,10 +662,12 @@ compositing were exercised; performance on real GPUs is not benchmarked.
    LTspice file parsing and remaining solver work to background jobs; evolve
    the adapter contract with cancellation/progress and retain optional
    KiTherm workspaces, then extend to Elmer/sweeps and other external engines.
-6. Extend the analysis slice: temperature-dependent loss models, package/via
-   thermal paths and transient cases, then inner-layer stripline and loss-aware
-   signal integrity; add current-density and EM only through validated
-   engines.
+6. Extend the analysis slice: temperature-dependent losses, package/via thermal
+   paths, transient cases, AC/skin-effect and multi-terminal current
+   distribution, inner-layer stripline, loss-aware signal integrity, then
+   switching-loop/overshoot/crosstalk and validated FastHenry/FasterCap/openEMS
+   adapters; follow with revision comparison, reports and the Power Integrity/
+   Switching/Revision workspaces.
 
 See [ROADMAP.md](ROADMAP.md) for phase detail and [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)
 for the handoff brief.

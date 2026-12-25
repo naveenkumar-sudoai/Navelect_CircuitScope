@@ -2,7 +2,8 @@
 
 > Status: implemented foundation plus the first first-order analysis and
 > power-understanding slices (0.1.0). `cs-analysis` contains the board-plane
-> thermal solver, first-order microstrip signal integrity, component
+> thermal solver, per-layer DC current distribution, first-order microstrip
+> signal integrity, component
 > reconciliation/classification, KiCad-netlist topology recognition,
 > ideal-CCM operating-point estimation, loss models and LTspice waveform
 > normalization. An optional `cs-engines` adapter runs real headless KiTherm
@@ -32,7 +33,7 @@ tested without starting a window.
   └──────────────────────────────┬────────────────────────────────┘
                                  │
                                  ├──────────────► cs-analysis
-                                 │               thermal + microstrip SI
+                                 │               thermal + microstrip SI + DC current
                                  │               + connectivity/topology/loss engines
                                  │               (no UI, first-party models)
                                  │
@@ -180,6 +181,13 @@ The current slice contains:
   cell overlap and solves a sparse matrix with Jacobi-preconditioned
   conjugate gradients. Exposes `ThermalSettings`, `ThermalAssessment`,
   `ThermalResult` and explicit readiness/error types.
+- `current` — per-layer DC sheet-current network for one selected net. It
+  rasterizes the net's tracks, pads, filled zones and vias into sheet
+  conductance, adds plated via/pad barrel resistance from the stackup, applies
+  prescribed terminal currents and solves for node voltages with a
+  Jacobi-preconditioned sparse Laplacian. Exposes `CurrentRequest`,
+  `CurrentSettings`, `CurrentResult`, `CurrentError`, terminal-pad discovery
+  and explicit analytic/readiness limits.
 - `signal` — selected-net outer-layer microstrip extraction from stackup
   dielectric thickness/permittivity, nearest inward reference-plane coverage
   checks and the classic zero-thickness microstrip equations. A lossless
@@ -238,12 +246,13 @@ Application modules:
 |---|---|
 | `app.rs` | eframe application, load/dialog jobs, top/status chrome, keyboard shortcuts, screenshot mode, selection spec resolution |
 | `document.rs` | Open project workspace state: layer visibility, selection, net highlight, measurement, cameras, cached render data, current GPU scene |
-| `analysis.rs` | Analysis mode/thermal state, thermal readiness and solve dispatch, thermal overlay/result panel, KiTherm external-run state/background polling/result panel, power-state ownership/dispatch |
+| `analysis.rs` | Analysis mode/thermal/current state, thermal readiness and solve dispatch, overlay gating, KiTherm external-run state/background polling/result panel, power-state ownership/dispatch |
+| `pi_ui.rs` | Power Integrity workspace: net/pad selection, current/grid/material controls, background DC solve, stale-result handling, result/terminal/layer tables and overlay-layer controls |
 | `signal_ui.rs` | Selected-net signal state, microstrip extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
 | `power_ui.rs` | Power project-summary/netlist counts, connectivity-backed topology evidence, component/provenance/pin-net inspection, operating profiles/operating-point estimate, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
 | `shapes.rs` | Backwards-compatible re-export of `cs-core::pad_geometry` for 2D/3D pads |
-| `view2d.rs` | 2D camera, painting, layer composition, labels, thermal heatmap, picking, measurement, 2D selection |
+| `view2d.rs` | 2D camera, painting, layer composition, labels, thermal heatmap, selected-layer current-density overlay/legend, picking, measurement, 2D selection |
 | `view3d.rs` | Orbit camera, input, picking, selection overlay, labels, HUD, axis gizmo |
 | `scene.rs` | CPU scene mesh: board slab/sides, copper pours/tracks/pads/vias, silk, component envelopes, layer stack, thermal overlay mesh |
 | `renderer3d.rs` + `.wgsl` | wgpu offscreen target, MSAA, depth, shaders, egui callback compositing |
@@ -272,7 +281,8 @@ Application modules:
 - `View2D` and `View3D` camera state,
 - `AnalysisState` (thermal settings/powers/result, SI state and the active
   analysis mode, component inventory, operating profiles and loss entries,
-  KiTherm environment/background receiver/result),
+  Power Integrity net/terminals/settings/background receiver/result, KiTherm
+  environment/background receiver/result),
 - a cached `Arc<GpuScene>` and a dirty flag.
 
 `Document::ensure_scene` rebuilds the CPU scene when 3D layer visibility, net
@@ -390,6 +400,10 @@ and permits future result volumes/meshes to reuse the same path.
   `mpsc` receiver, stores the result only if the current request still matches
   the request sent to the worker, and discards stale output otherwise. There
   is no cancellation of the external process yet.
+- A DC current solve is also started on a `std::thread` with a cloned board and
+  request/result channel. The PI panel polls it, discards results whose
+  request no longer matches the current inputs, and repaints while running.
+  Cancellation and multi-terminal UI operation are future work.
 
 There is no async runtime or network client in the core path.
 
@@ -469,10 +483,10 @@ exist today: `cs-core`, `cs-kicad`, `cs-analysis` and `cs-app`.
 | Operating conditions | `cs-analysis` profiles + `cs-app` editor | partial (per-session profiles, ideal-CCM operating point and loss entries; no persistence) |
 | Electrical analysis | `cs-analysis` | partial (ideal lossless transmission line, ideal-CCM currents and first-order component losses; no circuit simulator) |
 | Thermal analysis | `cs-analysis` (board plane) + `cs-engines`/KiTherm (3D) | partial (steady-state 2D board plane plus optional KiTherm 3D source/package runs; no Elmer selection, airflow or transient) |
-| Current/return path | `cs-current` planned | Phase 4 |
+| Current/return path | `cs-analysis::current` | partial (selected-net DC sheet-current with stackup/via barrels, one source/sink in UI/CLI and a 2D overlay; no AC/skin/3D) |
 | Parasitic extraction | `cs-parasitics` planned | Phase 5 |
 | Electromagnetic analysis | `cs-em` planned | Phase 6 |
-| Simulation orchestration | `cs-analysis` direct calls + `cs-engines` external adapter | partial (direct thermal/SI/loss-to-thermal calls and a background KiTherm run; no generic job/cancel interface) |
+| Simulation orchestration | `cs-analysis` direct calls + `cs-engines` external adapter | partial (direct thermal/SI/loss-to-thermal calls, a background DC-current run and a background KiTherm run; no generic job/cancel interface) |
 | 2D renderer | `cs-app::view2d` | present |
 | 3D renderer | `cs-app::view3d` + `renderer3d` + `scene` | present |
 | Result processing | `cs-analysis` types + `cs-app` views; `cs-results` future | partial (in-memory thermal/SI/power results; no persistence/cache) |
@@ -540,6 +554,12 @@ Adapters must not claim a result is valid beyond its model. See
     lack cancellation/stale-process control, and the temporary mesh and
     KiTherm project are discarded. Keep its source/body temperatures distinct
     from a datasheet-grounded junction-temperature model.
+11. **DC current distribution is a sheet-current approximation, not a field
+    sign-off solver.** Drill holes are not removed in-plane, current enters at
+    pad-center cells, component pins/solder and netless copper graphics are
+    excluded, and skin/proximity/inductive/transient effects are absent. It is
+    useful for comparing copper paths, drops and sharing, but must be labelled a
+    first-order DC model. Only a 2D selected-layer density overlay exists.
 
 ## 10. Related documents
 

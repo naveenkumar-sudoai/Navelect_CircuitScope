@@ -6,7 +6,9 @@ use circuitscope::analysis::AnalysisMode;
 use circuitscope::scene::SceneMode;
 use circuitscope::view2d::BoardSide;
 use circuitscope::view3d::ViewPreset;
-use circuitscope::{CircuitScopeApp, LaunchOptions, LeftTab, PowerStartupOptions, ViewMode};
+use circuitscope::{
+    CircuitScopeApp, CurrentStartupOptions, LaunchOptions, LeftTab, PowerStartupOptions, ViewMode,
+};
 use eframe::egui;
 
 const USAGE: &str = "\
@@ -41,7 +43,7 @@ OPTIONS:
                             Per-surface convection coefficient (default 10)
         --grid <MM>         Thermal grid cell size (default 0.5 mm)
         --solve-thermal     Run the board-level steady-state thermal solver
-        --analysis <thermal|signal|power>
+        --analysis <thermal|signal|power|pi>
                             Initial simulation mode
         --vin <V>           Power-stage input voltage
         --vout <V>          Power-stage output voltage
@@ -53,13 +55,24 @@ OPTIONS:
                             Select an inventory component in Power Analysis
         --analyze-signal    Run the first-order microstrip signal analysis
         --waveform <PATH>   Load an LTspice CSV/TXT waveform into Power analysis
+        --current-net <NET> Select a net for Power Integrity DC current analysis
+        --current-source <REF:PAD>
+                            Current-injection terminal for Power Integrity
+        --current-sink <REF:PAD>
+                            Current-withdrawal terminal for Power Integrity
+        --current-a <A>     Terminal current for Power Integrity (default 1 A)
+        --current-grid <MM>
+                            Current-distribution grid (default 0.5 mm)
+        --solve-current     Run the DC current-distribution solver
     -h, --help              Print this help
     -V, --version           Print the application version
 
 Import, structural validation, 2D/3D visualisation, board-plane thermal,
-first-order signal integrity and power-component/loss workflows work offline.
+first-order signal integrity, power-component/loss and DC current-distribution
+workflows work offline.
 Thermal results are board-plane temperatures, not component junction or case
-temperatures. Full-physics engines and AI features are not included.";
+temperatures. DC current density is a sheet-current estimate, not sign-off.
+Full-physics engines and AI features are not included.";
 
 struct CliOptions {
     project: Option<PathBuf>,
@@ -81,6 +94,7 @@ struct CliOptions {
     analyze_signal: bool,
     waveform: Option<PathBuf>,
     power_startup: PowerStartupOptions,
+    current_startup: CurrentStartupOptions,
     help: bool,
     version: bool,
 }
@@ -107,6 +121,7 @@ impl Default for CliOptions {
             analyze_signal: false,
             waveform: None,
             power_startup: PowerStartupOptions::default(),
+            current_startup: CurrentStartupOptions::default(),
             help: false,
             version: false,
         }
@@ -166,6 +181,7 @@ fn main() -> ExitCode {
         analyze_signal: options.analyze_signal,
         waveform: options.waveform,
         power_startup: options.power_startup,
+        current_startup: options.current_startup,
     };
     let result = eframe::run_native(
         "Navelect CircuitScope",
@@ -304,15 +320,16 @@ fn parse_args(arguments: impl Iterator<Item = String>) -> Result<CliOptions, Str
             "--solve-thermal" => options.solve_thermal = true,
             "--analysis" => {
                 let value = arguments.next().ok_or_else(|| {
-                    "--analysis requires 'thermal', 'signal' or 'power'".to_owned()
+                    "--analysis requires 'thermal', 'signal', 'power' or 'pi'".to_owned()
                 })?;
                 options.analysis_mode = Some(match value.to_ascii_lowercase().as_str() {
                     "thermal" => AnalysisMode::Thermal,
                     "signal" | "si" => AnalysisMode::SignalIntegrity,
                     "power" => AnalysisMode::Power,
+                    "pi" | "current" | "power-integrity" => AnalysisMode::PowerIntegrity,
                     other => {
                         return Err(format!(
-                            "unknown analysis '{other}'; expected 'thermal', 'signal' or 'power'"
+                            "unknown analysis '{other}'; expected 'thermal', 'signal', 'power' or 'pi'"
                         ));
                     }
                 });
@@ -372,6 +389,39 @@ fn parse_args(arguments: impl Iterator<Item = String>) -> Result<CliOptions, Str
                     .ok_or_else(|| "--waveform requires a path".to_owned())?;
                 options.waveform = Some(PathBuf::from(value));
             }
+            "--current-net" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| "--current-net requires a net name".to_owned())?;
+                options.current_startup.net = Some(value);
+            }
+            "--current-source" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| "--current-source requires REF:PAD or REF".to_owned())?;
+                options.current_startup.source = Some(value);
+            }
+            "--current-sink" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| "--current-sink requires REF:PAD or REF".to_owned())?;
+                options.current_startup.sink = Some(value);
+            }
+            "--current-a" => {
+                let value = parse_finite_f64(&mut arguments, "--current-a")?;
+                if value <= 0.0 {
+                    return Err("--current-a must be greater than zero".to_owned());
+                }
+                options.current_startup.current_a = Some(value);
+            }
+            "--current-grid" => {
+                let value = parse_finite_f64(&mut arguments, "--current-grid")?;
+                if value <= 0.0 {
+                    return Err("--current-grid must be greater than zero".to_owned());
+                }
+                options.current_startup.grid_mm = Some(value);
+            }
+            "--solve-current" => options.current_startup.solve = true,
             "--width" => {
                 let value = arguments
                     .next()
@@ -571,6 +621,36 @@ mod tests {
     fn parses_power_analysis_mode() {
         let options = parse(&["board.kicad_pcb", "--analysis", "power"]).unwrap();
         assert_eq!(options.analysis_mode, Some(AnalysisMode::Power));
+    }
+
+    #[test]
+    fn parses_power_integrity_options() {
+        let options = parse(&[
+            "board.kicad_pcb",
+            "--analysis",
+            "pi",
+            "--current-net",
+            "GND",
+            "--current-source",
+            "J2:1",
+            "--current-sink",
+            "C1:2",
+            "--current-a",
+            "0.25",
+            "--current-grid",
+            "0.25",
+            "--solve-current",
+        ])
+        .unwrap();
+        assert_eq!(options.analysis_mode, Some(AnalysisMode::PowerIntegrity));
+        assert_eq!(options.current_startup.net.as_deref(), Some("GND"));
+        assert_eq!(options.current_startup.source.as_deref(), Some("J2:1"));
+        assert_eq!(options.current_startup.sink.as_deref(), Some("C1:2"));
+        assert_eq!(options.current_startup.current_a, Some(0.25));
+        assert_eq!(options.current_startup.grid_mm, Some(0.25));
+        assert!(options.current_startup.solve);
+        assert!(parse(&["board.kicad_pcb", "--current-a", "0"]).is_err());
+        assert!(parse(&["board.kicad_pcb", "--current-grid", "0"]).is_err());
     }
 
     #[test]
