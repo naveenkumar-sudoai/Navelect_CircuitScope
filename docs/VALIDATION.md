@@ -24,7 +24,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **157 tests passed, 0 failed**.
+Result at the snapshot: **159 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -63,7 +63,7 @@ Coverage by area:
   real KiTherm run; FastHenry deck construction, `Zc.mat` parsing, invalid
   dimensions, the opt-in real U-loop run, and pdftotext probe/missing-file/
   extraction/truncation cases plus AI-command stdin/timeout/failure cases
-  (14 tests).
+  and shared tool-discovery cases (16 tests).
 - binary/CLI: display, thermal, signal-integrity, power, waveform and Power
   Integrity/switching/revision option parsing, baseline/report/datasheet options, power
   operating conditions, current conditions and invalid-value rejection
@@ -74,7 +74,7 @@ unset; the optional reference power-project test similarly uses
 `CIRCUITSCOPE_REFERENCE_POWER_BOARD`, the KiTherm test uses
 `CIRCUITSCOPE_KITHERM_TEST_BOARD`, the current-distribution test uses
 `CIRCUITSCOPE_CURRENT_TEST_BOARD`, and the FastHenry loop test uses
-`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 157 count.
+`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 159 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -328,6 +328,24 @@ The automated analysis checks are:
   dielectric expressions, not a lossy transient, eye, roughness,
   finite-thickness or field-solver validation.
 
+### Tool discovery and 3D usability (2026-12-26)
+
+- The shared resolver rejects missing tool names and resolves an absolute
+  executable path. A GUI-like `PATH=/usr/bin:/bin` launch of the installed
+  Switching & EM workspace auto-probed FastHenry and found
+  `/home/naveenkumar/.local/bin/fasthenry` (3.0.1), enabling the run button.
+  The opt-in FastHenry loop test still returned R = 0.061577 Ω / L = 20.753 nH.
+- The KiTherm adapter was re-run through the same resolver: U1 source/body
+  Tmax 117.80 °C with SPARTA 0.3.9 GPU; this is a fresh run of the same model,
+  not a comparison measurement.
+- `chill_vandu` 3D top and B.Cu bottom captures were compared before/after:
+  lighting/background and black-mask brightness were raised; track ribbons now
+  use vertex join/cap disks and larger display-cell Z separation so copper
+  reads as continuous. Orbit sensitivity is 0.010 rad/px. These are visual-only
+  changes; imported track lengths and analysis inputs are unchanged.
+- The project title block's top edge was measured at 18 px after the top-bar
+  spacing change (previously close to the window edge).
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -415,6 +433,10 @@ Checked states:
 - The SI line-loss inputs/readouts sit below the initial 900px viewport in the
   captured signal workspace; the formula tests and report loss section
   validate that path.
+- `chill_vandu` 3D top/B.Cu-bottom before/after captures showing brighter
+  copper/background and joined track ribbons; the project title's increased
+  top spacing; and Switching & EM showing FastHenry READY from a minimal-PATH
+  launch (the Run button was not pointer-clicked in that capture).
 - 4-switch schematic inventory, netlist-backed topology evidence and power
   condition loading; SGP40 Power Analysis component/provenance detail, loss
   editor, waveform signal mapping, post-V×I loss table and the resulting
@@ -531,6 +553,10 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
 - the SI frequency/conductivity/loss-tangent inputs; the loss formula tests,
   report rendering and startup report path exercised the same values, not
   pointer typing;
+- the new 0.010 rad/px orbit-drag sensitivity and the increased project-title
+  top padding; screenshots verified the resulting layout, and an earlier
+  desktop pass verified 3D orbit drag, but the new drag feel was not
+  re-measured by pointer automation;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);

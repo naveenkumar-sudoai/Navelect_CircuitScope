@@ -475,6 +475,27 @@ The Phase 1 foundation is usable. It is not a completed product.
   installed but had no local model/server; adapter tests use `cat`, empty
   command, nonzero exit and timeout.
 
+### 3D usability and external tool discovery (2026-12-26)
+
+- `cs-engines::tool::resolve_tool` searches `PATH`, `$XDG_BIN_HOME`,
+  `$HOME/.local/bin`, `$HOME/bin` and common system locations, with explicit
+  environment overrides preserved. FastHenry, KiTherm and `pdftotext` adapters
+  use it, so an app-menu launch no longer depends on `~/.local/bin` being in
+  the session PATH.
+- Switching & EM probes FastHenry when the workspace opens and enables the
+  loop run when it is ready. With `PATH=/usr/bin:/bin`, it found
+  `/home/naveenkumar/.local/bin/fasthenry` (FastHenry 3.0.1). The KiTherm
+  resolver path was revalidated with a real external run.
+- 3D copper ribbons now place a round join/cap disk at every imported track
+  vertex and use larger Z separation for board copper, tracks, pads and vias
+  to avoid depth-buffer z-fighting. These are display-only changes; analysis
+  still uses the imported track points and lengths.
+- 3D brightness was raised through shader exposure/ambient/background changes,
+  brighter 3D mask colors and less metallic diffuse attenuation. The orbit
+  drag sensitivity increased from 0.006 to 0.010 rad/px.
+- The top bar height/margin was increased and the project block has explicit
+  top padding; the project name no longer sits against the window edge.
+
 ### Platform/operations
 
 - Background import thread (UI is not blocked by parsing).
@@ -487,7 +508,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 157 tests
+cargo test --workspace --locked      # 159 tests
 ```
 
 Current count after the last additions:
@@ -501,16 +522,17 @@ Current count after the last additions:
   6 LTspice-waveform, 6 current-distribution, 3 RLC switching-ringing and 4
   revision summary/diff plus 6 coupled-microstrip modal/geometry and 2
   first-order signal-loss cases).
-- `cs-engines`: 14 tests (2 KiTherm adapter unit tests, 1 opt-in KiTherm run,
+- `cs-engines`: 16 tests (2 KiTherm adapter unit tests, 1 opt-in KiTherm run,
   3 FastHenry adapter/deck/parser tests, 1 opt-in FastHenry loop run, 4
-  pdftotext datasheet adapter cases and 3 AI-command adapter cases).
+  pdftotext datasheet adapter cases, 3 AI-command adapter cases and 2 shared
+  tool-discovery cases).
 - `cs-app` library tests: 44 (including current-startup mapping, PI selection/
   request mapping, background current solve, RLC workspace responses, an
   opt-in background FastHenry run, report render/write, Revision Lab baseline
   import and diff, datasheet extraction state, optional-AI review state and
   coupling state/startup and report loss rendering).
 - Binary/CLI tests: 11.
-- **Total: 157**. Optional external-board, external-power-board,
+- **Total: 159**. Optional external-board, external-power-board,
   external-KiTherm, external-current-board and FastHenry loop tests are
   included; they return early unless the matching environment variable is set.
 
@@ -581,6 +603,9 @@ Tests cover:
 - AI adapter: empty command, prompt-on-stdin/stdout round-trip, nonzero exit
   and timeout; app state covers review-context construction, command failure
   and output presence without analysis mutation.
+- Tool discovery: missing-name error and absolute executable path resolution;
+  the GUI-like minimal-PATH FastHenry probe was verified in the running
+  Switching & EM workspace.
 
 External-board smoke/regression checks (`CIRCUITSCOPE_REFERENCE_PCB`) were run
 against:
@@ -694,6 +719,14 @@ Real-board checks run through the application at this snapshot:
   nonzero exit and timeout cases failed explicitly. `ollama` had no local
   model/server, so no actual model output was validated; the app makes no
   network request itself.
+- **Tool discovery and 3D usability (2026-12-26):** with a GUI-like
+  `PATH=/usr/bin:/bin`, Switching & EM auto-probed and found
+  `/home/naveenkumar/.local/bin/fasthenry` (FastHenry 3.0.1) and enabled the
+  loop run. KiTherm was revalidated through the shared resolver (U1 source/
+  body Tmax 117.80 °C, SPARTA 0.3.9 GPU). Before/after 3D captures confirmed
+  brighter lighting/backgrounds, continuous copper ribbons with vertex joins
+  and better copper-layer separation; orbit sensitivity and top-bar spacing
+  were increased. These 3D changes are display-only.
 
 Additional verification in the handoff environment:
 
@@ -704,8 +737,9 @@ Additional verification in the handoff environment:
   current-distribution/Power Integrity slices and the FastHenry/RLC
   Switching & EM workspace, Revision Lab/report export, local datasheet
   reader, optional AI assistant, stripline SI, coupled-microstrip modal
-  analysis and first-order line loss completed and was installed to `~/.local`.
-  `cargo test --workspace --locked` passed all 157
+  analysis, first-order line loss, shared tool discovery and 3D usability
+  fixes completed and was installed to `~/.local`.
+  `cargo test --workspace --locked` passed all 159
   tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
@@ -732,7 +766,11 @@ Additional verification in the handoff environment:
   reported 0.200 mm spacing and wrote the modal Z0e/Z0o/k results into the
   report. The installed SI line run also wrote the 100 MHz loss estimate
   (skin depth 6.609 µm, surface resistance 0.00261 Ω/sq, 0.0087 dB over
-  16 mm) into the report.
+  16 mm) into the report. With a GUI-like `PATH=/usr/bin:/bin`, the installed
+  Switching & EM workspace auto-probed FastHenry and showed READY with
+  `/home/naveenkumar/.local/bin/fasthenry` and an enabled loop button. Installed
+  3D captures of `chill_vandu` confirmed the brighter top/B.Cu views, joined
+  track ribbons and improved project-title spacing.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -786,14 +824,20 @@ captured for:
   (J2 pad 1 → C1 pad 2, 0.1 A, 0.25 mm grid), showing the result summary,
   terminal/layer tables and current-density legend;
 - Switching & EM workspace with the FastHenry U-loop controls, RLC fields and
-  engine/readiness notes (panel layout; engine buttons are not pointer-driven
-  in this screenshot);
+  engine/readiness notes; after the tool-discovery fix, a GUI-like
+  `PATH=/usr/bin:/bin` launch auto-probed `/home/naveenkumar/.local/bin/fasthenry`
+  as READY and enabled the loop button. The Run button was not pointer-driven
+  in this screenshot; the opt-in engine test covers the solve.
 - six-workspace Analyze navigation (Power Analysis, Thermal, Power Integrity,
   Switching & EM, Signal Integrity, Revision Lab) and Revision Lab showing a
   loaded baseline, current summary and a real component/net/stackup diff;
 - Revision Lab optional AI assistant section (off by default, empty provider
   command, advisory/no-network note); the command/review were not run in the
   screenshot because no local model was available;
+- `chill_vandu` 3D top and bottom before/after usability captures: brighter
+  board/background/mask, round track joins and depth-separated copper layers
+  (blue B.Cu traces remain visually continuous), plus the increased project
+  title top padding;
 - 4-layer `sneaky_assistant` board: 2D and 3D exploded stack;
 - valid empty board;
 - bad path error state.

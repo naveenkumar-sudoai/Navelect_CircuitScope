@@ -140,6 +140,12 @@ pub fn show(ui: &mut Ui, state: &mut SwitchingState) {
     if changed {
         ui.ctx().request_repaint();
     }
+    if state.environment.is_none() && state.environment_error.is_none() {
+        match fasthenry_environment() {
+            Ok(environment) => state.environment = Some(environment),
+            Err(error) => state.environment_error = Some(error.to_string()),
+        }
+    }
     if state.running {
         ui.ctx().request_repaint_after(Duration::from_millis(150));
     }
@@ -159,7 +165,7 @@ pub fn show(ui: &mut Ui, state: &mut SwitchingState) {
                 });
             });
             ui.label(text_dim(
-                "Quasi-static loop impedance and lumped RLC ringing. The U-loop dimensions are user-entered, not extracted from board copper; coupling and full-wave EM are not implemented.",
+                "FastHenry U-loop impedance and lumped RLC ringing are available. U-loop dimensions are user-entered, not extracted from board copper; board-copper extraction, coupling and full-wave EM remain separate gaps.",
                 10.1,
             ));
             ui.add_space(6.0);

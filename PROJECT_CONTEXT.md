@@ -133,6 +133,15 @@ Implemented and verified in 0.1.0:
   - no actual local model was available for validation; plumbing is tested
     with `cat`, empty command, nonzero exit and timeout.
 - Native file dialogs, background import jobs, screenshot QA mode.
+- External tool discovery and 3D usability:
+  - `cs-engines::tool::resolve_tool` searches PATH plus `~/.local/bin`,
+    `~/bin`, `XDG_BIN_HOME` and common system locations; FastHenry, KiTherm
+    and pdftotext use it, with environment overrides preserved;
+  - Switching & EM auto-probes FastHenry and shows READY when installed;
+  - 3D copper ribbons use per-vertex joins/caps and larger copper-layer Z
+    separation (display-only; analysis geometry unchanged), with brighter
+    lighting/background/mask colors, more sensitive orbit drag and a taller
+    top bar with project-title padding.
 - Unit and integration tests including deterministic fixtures and optional
   external-board connectivity regression tests.
 
@@ -273,7 +282,7 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 │   ├── cs-core/          domain model + geometry + validation
 │   ├── cs-kicad/         S-expression parser + board/schematic/BOM/netlist import
 │   ├── cs-analysis/      thermal/SI/current/RLC/revision, topology/operating point and loss engines
-│   ├── cs-engines/       optional external-process adapters (KiTherm 3D, FastHenry loop, pdftotext, AI command)
+│   ├── cs-engines/       optional external-process adapters + shared tool discovery
 │   └── cs-app/
 │       ├── src/          app, chrome, views, renderers, inspector, sidebar
 │       └── assets/       icon + OFL fonts
@@ -373,8 +382,9 @@ hardware performance has not been benchmarked.
 Verification tooling (`rustfmt` 1.12.0 and Clippy 0.1.101) is installed in an
 isolated rustup toolchain because it was not present in the system Rust
 installation. `cargo fmt --check`, Clippy with `-D warnings`, and the
-157-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
-at `~/.local/bin/fasthenry`; Poppler `pdftotext` 26.01.0 is installed for
+159-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
+at `~/.local/bin/fasthenry` and is found by the app-menu launch through the
+shared tool resolver. Poppler `pdftotext` 26.01.0 is installed for
 local datasheet text. `ollama` is installed but has no local model/server, so
 no actual AI model response was validated. FasterCap, openEMS and Elmer are
 absent.

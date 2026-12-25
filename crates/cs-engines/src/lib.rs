@@ -8,6 +8,7 @@ pub mod ai;
 pub mod datasheet;
 pub mod fasthenry;
 pub mod kitherm;
+pub mod tool;
 
 pub use ai::{AssistantError, AssistantResponse, run_assistant_command};
 pub use datasheet::{
@@ -21,3 +22,4 @@ pub use kitherm::{
     KithermBoundary, KithermEnvironment, KithermError, KithermRequest, KithermResult,
     KithermSource, kitherm_environment, run_kitherm,
 };
+pub use tool::resolve_tool;

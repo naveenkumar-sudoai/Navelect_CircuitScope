@@ -61,6 +61,9 @@ decoration.
 - **Interactive 3D** — a real `wgpu` renderer with depth testing and MSAA,
   orbit/pan/zoom, camera presets, click picking, component selection, net
   highlighting, an assembled board view and an exploded layer-stack view.
+  Copper display ribbons use round vertex caps plus depth-separated copper
+  layers so tracks stay visually continuous instead of breaking at bends or
+  z-fighting with planes.
 - **Board thermal analysis (first slice)** — steady-state 2D finite-volume
   conduction in the board plane with top/bottom convection, stackup copper
   coverage and explicit heat sources. The result is shown as a 2D/3D heatmap
@@ -133,6 +136,9 @@ decoration.
   ringing frequency, overshoot, peak voltage and settling time. The loop
   geometry is user-entered and is not mapped from board copper; capacitance is
   also user-supplied.
+  FastHenry is auto-probed when the workspace opens; the app searches `PATH`
+  and common user locations including `~/.local/bin`, so an app-menu launch
+  finds a user-installed `fasthenry`.
 - **Revision Lab and engineering reports** — load another `.kicad_pcb` as a
   baseline and inspect added/removed/changed components, nets, stackup,
   metadata and counts using a deterministic FNV-1a structural summary
@@ -287,12 +293,14 @@ Schematic netlist export is optional and uses an installed `kicad-cli` on
 it, board/schematic/BOM import and analysis still work, and the missing
 connectivity is reported explicitly.
 
-Optional 3D KiTherm runs use the `kicad-thermal` command on `PATH` (override
+Optional 3D KiTherm runs use the `kicad-thermal` command on `PATH` or in common
+user locations such as `~/.local/bin` (override
 with `CIRCUITSCOPE_KITHERM`). KiTherm must find Gmsh and a solver; its own
 `env` check is surfaced in the Thermal panel and no run starts unless it reports
 ready.
 
-Local PDF datasheet reading uses Poppler's `pdftotext` on `PATH` (override with
+Local PDF datasheet reading uses Poppler's `pdftotext` on `PATH` or in common
+user locations (override with
 `CIRCUITSCOPE_PDFTOTEXT`). If it is absent, the datasheet reader reports the
 missing tool; all other workflows continue to work.
 
@@ -519,6 +527,15 @@ was validated. The assistant section is visible in the Revision Lab
 screenshot; no provider is bundled and no network request is made by
 CircuitScope itself.
 
+Tool discovery and 3D usability were revalidated after the last UI pass:
+with a GUI-like `PATH=/usr/bin:/bin`, the Switching & EM workspace
+auto-detected `/home/naveenkumar/.local/bin/fasthenry` (FastHenry 3.0.1) and
+enabled the loop run; the KiTherm path was also revalidated (U1 source/body
+Tmax 117.80 °C, SPARTA 0.3.9 GPU). 3D screenshots confirmed joined/capped
+copper ribbons, depth-separated copper layers, brighter exposure/backgrounds
+and a larger project-title top margin. These 3D mesh offsets and joins are
+display-only and do not change track lengths, geometry or analysis inputs.
+
 The rotation and back-side placement convention was verified by checking that
 imported pad centres land near same-net track endpoints/vias across real
 boards: 74.3 %, 66.8 % and 90.3 % of the testable pad centres respectively.
@@ -551,9 +568,10 @@ CIRCUITSCOPE_FASTHENRY_TEST=1 \
   cargo test -p circuitscope-engines fasthenry::tests::optional_external_fasthenry_loop -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **157 tests**, all passing. The suite now covers
+At the 0.1.0 snapshot this is **159 tests**, all passing. The suite now covers
 analytical thermal balance, microstrip/stripline/reflection and
-coupled-microstrip modal and first-order line-loss cases, schematic and
+coupled-microstrip modal, first-order line-loss and shared-tool-discovery
+cases, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform

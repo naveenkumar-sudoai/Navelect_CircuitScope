@@ -528,6 +528,7 @@ impl CircuitScopeApp {
                 ui.painter().rect_filled(divider, 0.0, theme::BORDER);
                 ui.add_space(12.0);
                 ui.vertical(|ui| {
+                    ui.add_space(8.0);
                     ui.spacing_mut().item_spacing.y = -1.0;
                     ui.label(
                         RichText::new(name)
@@ -873,11 +874,14 @@ impl eframe::App for CircuitScopeApp {
         }
 
         let mut top_action = None;
-        let top_frame = Frame::new()
-            .fill(theme::PANEL)
-            .inner_margin(Margin::symmetric(18, 0));
+        let top_frame = Frame::new().fill(theme::PANEL).inner_margin(Margin {
+            left: 18,
+            right: 18,
+            top: 8,
+            bottom: 0,
+        });
         Panel::top("circuitscope.top")
-            .exact_size(56.0)
+            .exact_size(64.0)
             .frame(top_frame)
             .show(ui, |ui| {
                 top_action = self.top_bar_ui(ui);

@@ -11,6 +11,8 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::tool::resolve_tool;
+
 const EXECUTABLE_ENV: &str = "CIRCUITSCOPE_PDFTOTEXT";
 
 #[derive(Debug, Error, Clone)]
@@ -47,9 +49,8 @@ pub struct DatasheetText {
 
 /// Probe the installed `pdftotext` CLI through its version output.
 pub fn pdftotext_environment() -> Result<DatasheetEnvironment, DatasheetError> {
-    let candidate = std::env::var_os(EXECUTABLE_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("pdftotext"));
+    let candidate =
+        resolve_tool("pdftotext", Some(EXECUTABLE_ENV)).map_err(DatasheetError::Environment)?;
     let output = Command::new(&candidate)
         .arg("-v")
         .stdin(Stdio::null())

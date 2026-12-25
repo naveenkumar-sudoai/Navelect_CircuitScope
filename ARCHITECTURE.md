@@ -254,6 +254,10 @@ approximated.
 UI-independent adapters for optional external processes. They contain no
 physics of their own:
 
+- `tool` — resolves external executables from `PATH`, `$XDG_BIN_HOME`,
+  `$HOME/.local/bin`, `$HOME/bin` and common system locations while preserving
+  explicit environment overrides. This keeps app-menu launches (which may have
+  a narrower PATH than a terminal) usable.
 - `kitherm` — probes `kicad-thermal`/`kitherm` through `env --json`, creates a
   private temporary copy of the board, initializes KiTherm, maps ambient and
   fixed top/bottom convection, adds per-reference heat sources, runs the
@@ -298,8 +302,8 @@ Application modules:
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
 | `shapes.rs` | Backwards-compatible re-export of `cs-core::pad_geometry` for 2D/3D pads |
 | `view2d.rs` | 2D camera, painting, layer composition, labels, thermal heatmap, selected-layer current-density overlay/legend, picking, measurement, 2D selection |
-| `view3d.rs` | Orbit camera, input, picking, selection overlay, labels, HUD, axis gizmo |
-| `scene.rs` | CPU scene mesh: board slab/sides, copper pours/tracks/pads/vias, silk, component envelopes, layer stack, thermal overlay mesh |
+| `view3d.rs` | Orbit camera with responsive drag, input, picking, selection overlay, labels, HUD, axis gizmo |
+| `scene.rs` | CPU scene mesh: board slab/sides, copper pours/tracks/pads/vias with display-only join/offset geometry, silk, component envelopes, layer stack, thermal overlay mesh |
 | `renderer3d.rs` + `.wgsl` | wgpu offscreen target, MSAA, depth, shaders, egui callback compositing |
 | `sidebar.rs` | Layers/Parts/Nets/Issues/Analyze navigator |
 | `inspector.rs` | Read-only board/component/pad/track/via/zone/net/layer inspector actions |
@@ -655,6 +659,11 @@ Adapters must not claim a result is valid beyond its model. See
     corrections, dispersion, radiation, lossy transients and field-solver
     validation are absent; stackup copper/loss-tangent values are not
     automatically taken from the board.
+18. **3D track joins and Z offsets are visual only.** Round vertex caps and
+    synthetic separation between board, pours, tracks, pads and vias make the
+    3D view readable and avoid depth fighting. They are not part of the
+    imported geometry or any electrical/thermal calculation; analysis uses the
+    `Board` tracks, lengths, stackup and zone data.
 
 ## 10. Related documents
 

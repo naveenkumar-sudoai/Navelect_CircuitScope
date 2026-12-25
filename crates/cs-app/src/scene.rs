@@ -503,22 +503,26 @@ impl MeshBuilder {
                 material,
             );
         }
+        // Segment quads are butt-jointed, which leaves wedge-shaped gaps at
+        // bends, square ends on free track ends and tiny seams on sampled arcs.
+        // A small disk at every vertex fills those joins so the copper is
+        // visually continuous. This is rendering only; analysis uses the
+        // imported track points and lengths.
+        for point in points {
+            self.disk(frame.world(*point, z), half_width, 12, desired, material);
+        }
     }
 
     fn add_board(&mut self, request: &SceneRequest<'_>) {
         let frame = &request.frame;
         let top = frame.top();
         let bottom = frame.bottom();
-        let top_material = Material::new(
-            mask_color(request.board, "F.Mask").unwrap_or(theme::BOARD_TOP),
-            0.0,
-            0.58,
-        );
-        let bottom_material = Material::new(
-            mask_color(request.board, "B.Mask").unwrap_or(theme::BOARD_BOTTOM),
-            0.0,
-            0.58,
-        );
+        let top_color =
+            mask_color(request.board, "F.Mask").unwrap_or(egui::Color32::from_rgb(28, 70, 62));
+        let bottom_color =
+            mask_color(request.board, "B.Mask").unwrap_or(egui::Color32::from_rgb(26, 58, 66));
+        let top_material = Material::new(top_color, 0.0, 0.58);
+        let bottom_material = Material::new(bottom_color, 0.0, 0.58);
         let side_material = Material::new(theme::FR4_SIDE, 0.0, 0.8);
 
         for triangle in &request.render_data.board_shape.triangles {
@@ -635,8 +639,8 @@ impl MeshBuilder {
         let hole = Material::new(egui::Color32::from_rgb(3, 5, 8), 0.0, 0.9);
 
         let layers: Vec<(&str, f32, f32, bool)> = vec![
-            (top_layer, frame.top() + 0.020, 1.0, top_visible),
-            (bottom_layer, frame.bottom() - 0.020, -1.0, bottom_visible),
+            (top_layer, frame.top() + 0.030, 1.0, top_visible),
+            (bottom_layer, frame.bottom() - 0.030, -1.0, bottom_visible),
         ];
 
         for &(layer_name, z, normal_z, visible) in &layers {
@@ -644,9 +648,9 @@ impl MeshBuilder {
                 continue;
             }
             self.add_zone_layer(request, layer_name, z, normal_z);
-            self.add_track_layer(request, layer_name, z + normal_z * 0.006, normal_z);
-            self.add_pad_layer(request, layer_name, z + normal_z * 0.012, normal_z, gold);
-            self.add_via_layer(request, layer_name, z + normal_z * 0.020, normal_z, hole);
+            self.add_track_layer(request, layer_name, z + normal_z * 0.030, normal_z);
+            self.add_pad_layer(request, layer_name, z + normal_z * 0.060, normal_z, gold);
+            self.add_via_layer(request, layer_name, z + normal_z * 0.090, normal_z, hole);
         }
 
         // Non-plated holes are not copper pads and may have no copper layers at
@@ -715,7 +719,7 @@ impl MeshBuilder {
                 continue;
             }
             let color = theme::net_color(base, track.net.as_deref(), request.highlight_net);
-            let material = Material::new(color, 0.8, 0.3);
+            let material = Material::new(color, 0.65, 0.3);
             self.ribbon(
                 &track.points,
                 track.width_mm as f32 * 0.5,
@@ -758,7 +762,7 @@ impl MeshBuilder {
                     )
                 } else {
                     let color = theme::net_color(gold, pad.net.as_deref(), request.highlight_net);
-                    Material::new(color, 0.88, 0.28)
+                    Material::new(color, 0.78, 0.28)
                 };
                 self.add_pad_polygon(request, pad, z, desired, material);
                 if let Some(drill) = &pad.drill {
@@ -819,7 +823,7 @@ impl MeshBuilder {
                     request.highlight_net,
                 )
             };
-            let material = Material::new(color, 0.9, 0.28);
+            let material = Material::new(color, 0.82, 0.28);
             let center = request.frame.world(via.position, z);
             self.annulus(
                 center,
@@ -995,21 +999,21 @@ fn mask_color(board: &Board, layer: &str) -> Option<egui::Color32> {
     let entry = board.stackup.iter().find(|entry| entry.name == layer)?;
     let color = entry.color.as_deref()?.to_ascii_lowercase();
     if color.contains("black") {
-        Some(egui::Color32::from_rgb(16, 20, 25))
+        Some(egui::Color32::from_rgb(32, 38, 48))
     } else if color.contains("blue") {
-        Some(egui::Color32::from_rgb(15, 48, 86))
+        Some(egui::Color32::from_rgb(24, 68, 112))
     } else if color.contains("red") {
-        Some(egui::Color32::from_rgb(102, 27, 27))
+        Some(egui::Color32::from_rgb(112, 36, 36))
     } else if color.contains("purple") {
-        Some(egui::Color32::from_rgb(64, 33, 87))
+        Some(egui::Color32::from_rgb(76, 44, 104))
     } else if color.contains("white") {
-        Some(egui::Color32::from_rgb(174, 182, 188))
+        Some(egui::Color32::from_rgb(190, 198, 206))
     } else if color.contains("yellow") {
-        Some(egui::Color32::from_rgb(128, 100, 27))
+        Some(egui::Color32::from_rgb(146, 116, 40))
     } else if color.contains("green") {
-        Some(egui::Color32::from_rgb(16, 72, 55))
+        Some(egui::Color32::from_rgb(28, 92, 72))
     } else if color.contains("fr4") {
-        Some(egui::Color32::from_rgb(19, 55, 47))
+        Some(egui::Color32::from_rgb(30, 78, 66))
     } else {
         None
     }

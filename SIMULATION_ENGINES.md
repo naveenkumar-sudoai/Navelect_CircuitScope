@@ -31,6 +31,11 @@
 7. The application must remain fully usable with no solver installed; it must
    explain why an analysis is unavailable.
 
+External-tool discovery uses `PATH` plus `$XDG_BIN_HOME`, `$HOME/.local/bin`,
+`$HOME/bin` and common system locations, preserving explicit
+`CIRCUITSCOPE_*` overrides. This matters for app-menu launches whose PATH may
+not include `~/.local/bin`.
+
 ## 2. Candidate summary
 
 | Tool | Capability | License | Platforms / stack | Integration readiness | Decision |

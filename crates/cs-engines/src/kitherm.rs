@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 
+use crate::tool::resolve_tool;
+
 const EXECUTABLE_ENV: &str = "CIRCUITSCOPE_KITHERM";
 const NO_UPDATE_ENV: &str = "KT_NO_UPDATE_CHECK";
 
@@ -138,7 +140,7 @@ impl KithermResult {
 
 /// Probe the installed KiTherm environment without starting a thermal solve.
 pub fn kitherm_environment() -> Result<KithermEnvironment, KithermError> {
-    let candidates = executable_candidates();
+    let candidates = executable_candidates().map_err(KithermError::Environment)?;
     let mut failures = Vec::new();
     for candidate in candidates {
         let output = match Command::new(&candidate)
@@ -150,19 +152,24 @@ pub fn kitherm_environment() -> Result<KithermEnvironment, KithermError> {
         {
             Ok(output) => output,
             Err(error) => {
-                failures.push(format!("{candidate}: {error}"));
+                failures.push(format!("{}: {error}", candidate.display()));
                 continue;
             }
         };
         if !output.status.success() {
-            failures.push(format!("{candidate}: {}", failure_tail(&output)));
+            failures.push(format!(
+                "{}: {}",
+                candidate.display(),
+                failure_tail(&output)
+            ));
             continue;
         }
         let value: Value = match serde_json::from_slice(&output.stdout) {
             Ok(value) => value,
             Err(error) => {
                 failures.push(format!(
-                    "{candidate}: environment JSON was invalid ({error})"
+                    "{}: environment JSON was invalid ({error})",
+                    candidate.display()
                 ));
                 continue;
             }
@@ -228,7 +235,7 @@ pub fn kitherm_environment() -> Result<KithermEnvironment, KithermError> {
         }
         let available = blockers.is_empty();
         return Ok(KithermEnvironment {
-            executable: PathBuf::from(candidate),
+            executable: candidate,
             version,
             python,
             gmsh,
@@ -658,11 +665,25 @@ fn invoke(executable: &Path, args: Vec<OsString>, cwd: &Path) -> Result<Output, 
         })
 }
 
-fn executable_candidates() -> Vec<String> {
-    if let Some(executable) = env::var_os(EXECUTABLE_ENV) {
-        return vec![executable.to_string_lossy().into_owned()];
+fn executable_candidates() -> Result<Vec<PathBuf>, String> {
+    if env::var_os(EXECUTABLE_ENV).is_some() {
+        return Ok(vec![resolve_tool("kicad-thermal", Some(EXECUTABLE_ENV))?]);
     }
-    vec!["kicad-thermal".to_owned(), "kitherm".to_owned()]
+    let mut candidates = Vec::new();
+    for name in ["kicad-thermal", "kitherm"] {
+        if let Ok(path) = resolve_tool(name, None)
+            && !candidates.contains(&path)
+        {
+            candidates.push(path);
+        }
+    }
+    if candidates.is_empty() {
+        return Err(
+            "neither `kicad-thermal` nor `kitherm` was found in PATH or common local tool locations"
+                .to_owned(),
+        );
+    }
+    Ok(candidates)
 }
 
 fn failure_tail(output: &Output) -> String {

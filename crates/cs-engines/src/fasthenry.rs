@@ -14,6 +14,8 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::tool::resolve_tool;
+
 const EXECUTABLE_ENV: &str = "CIRCUITSCOPE_FASTHENRY";
 
 #[derive(Debug, Error, Clone)]
@@ -90,9 +92,8 @@ pub struct FastHenryLoopResult {
 
 /// Probe the installed FastHenry CLI through its help text.
 pub fn fasthenry_environment() -> Result<FastHenryEnvironment, FastHenryError> {
-    let candidate = std::env::var_os(EXECUTABLE_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("fasthenry"));
+    let candidate =
+        resolve_tool("fasthenry", Some(EXECUTABLE_ENV)).map_err(FastHenryError::Environment)?;
     let output = Command::new(&candidate)
         .arg("-h")
         .stdin(Stdio::null())

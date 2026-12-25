@@ -259,8 +259,8 @@ pub fn show(ui: &mut Ui, rect: EguiRect, document: &mut Document, gpu_available:
         if secondary_drag || middle_drag || (primary_drag && shift) {
             view3d.goal.target += view3d.camera.pan(delta, rect);
         } else if primary_drag {
-            view3d.goal.yaw -= delta.x * 0.006;
-            view3d.goal.pitch = (view3d.goal.pitch - delta.y * 0.006).clamp(-1.48, 1.48);
+            view3d.goal.yaw -= delta.x * 0.010;
+            view3d.goal.pitch = (view3d.goal.pitch - delta.y * 0.010).clamp(-1.48, 1.48);
             view3d.preset = None;
         }
     }

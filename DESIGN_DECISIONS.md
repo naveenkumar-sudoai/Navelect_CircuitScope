@@ -634,6 +634,34 @@ corrections, dispersion, solder mask, vias/connectors, automatic stackup
 loss-tangent/conductivity extraction and field-solver validation remain
 future work.
 
+## ADR-0027 — App-menu tool discovery and display-only 3D copper cleanup
+
+**Status:** Accepted<br>
+**Date:** 2026-12-26
+
+**Context:** The installed FastHenry adapter reported "could not run
+`fasthenry`" when the app was launched from the desktop because
+`~/.local/bin` was not in the GUI session's PATH. Separately, the 3D view
+appeared too dark, orbit dragging was slow, flat segment quads left gaps at
+bends, and the small 6–20 µm display-layer separations risked depth-buffer
+z-fighting.
+
+**Decision:** Add a shared `cs-engines::tool::resolve_tool` search covering
+PATH, `XDG_BIN_HOME`, `$HOME/.local/bin`, `$HOME/bin` and common system
+locations, while preserving `CIRCUITSCOPE_*` overrides. Use it in FastHenry,
+KiTherm and pdftotext adapters, and auto-probe FastHenry when Switching & EM
+first opens. For 3D display only, place a round join/cap disk at every track
+vertex, increase board/copper display Z separations, raise shader exposure and
+background/mask brightness, reduce metallic diffuse attenuation, and increase
+orbit drag sensitivity. Increase the top panel height and add project-title
+top padding.
+
+**Consequences:** User-local tools work from the app menu and FastHenry is
+ready without an extra click. The 3D view is brighter and more readable, but
+its join disks and Z offsets are strictly visual; analysis continues to use
+the imported board geometry. The resolver still requires explicit env
+overrides to be valid executable paths.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose
