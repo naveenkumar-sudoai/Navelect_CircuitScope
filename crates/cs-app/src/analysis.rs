@@ -17,10 +17,11 @@ use eframe::egui::{self, Align, Button, Color32, FontId, Layout, RichText, Strok
 use crate::document::Document;
 use crate::pi_ui::PowerIntegrityState;
 use crate::power_ui::PowerAnalysisState;
+use crate::revision_ui::RevisionState;
 use crate::signal_ui::SignalIntegrityState;
 use crate::switching_ui::SwitchingState;
 use crate::theme;
-use crate::widgets::{badge, secondary_button, section_label, text_dim, toggle_button};
+use crate::widgets::{badge, secondary_button, section_label, text_dim};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnalysisMode {
@@ -29,6 +30,7 @@ pub enum AnalysisMode {
     Power,
     PowerIntegrity,
     Switching,
+    RevisionLab,
 }
 
 #[derive(Debug)]
@@ -43,6 +45,7 @@ pub struct AnalysisState {
     pub power: PowerAnalysisState,
     pub pi: PowerIntegrityState,
     pub switching: SwitchingState,
+    pub revision: RevisionState,
     pub kitherm_environment: Option<KithermEnvironment>,
     pub kitherm_environment_error: Option<String>,
     pub kitherm_result: Option<KithermResult>,
@@ -64,6 +67,7 @@ impl AnalysisState {
             power: PowerAnalysisState::new(project),
             pi: PowerIntegrityState::default(),
             switching: SwitchingState::default(),
+            revision: RevisionState::default(),
             kitherm_environment: None,
             kitherm_environment_error: None,
             kitherm_result: None,
@@ -168,6 +172,7 @@ struct PanelOutcome {
     solve: bool,
     analyze_signal: bool,
     apply_power_thermal: bool,
+    export_markdown: bool,
     dirty_scene: bool,
 }
 
@@ -201,6 +206,43 @@ pub fn show(ui: &mut Ui, document: &mut Document, query: &mut String) {
     if outcome.apply_power_thermal {
         document.apply_power_losses_to_thermal();
     }
+    if outcome.export_markdown {
+        match crate::report::export_markdown(&document.project.board, &document.analysis) {
+            Ok(Some(path)) => {
+                document.analysis.revision.report_status =
+                    Some(format!("Report saved to {}", path.display()));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                document.analysis.revision.report_status =
+                    Some(format!("Report export failed: {error}"));
+            }
+        }
+    }
+}
+
+fn workspace_mode_button(ui: &mut Ui, label: &str, selected: bool, width: f32) -> egui::Response {
+    let (fill, stroke, text) = if selected {
+        (
+            theme::ACCENT_BG,
+            Stroke::new(1.0, theme::ACCENT_DEEP),
+            theme::ACCENT_BRIGHT,
+        )
+    } else {
+        (Color32::TRANSPARENT, Stroke::NONE, theme::TEXT_DIM)
+    };
+    ui.add_sized(
+        [width, 30.0],
+        Button::new(
+            RichText::new(label)
+                .font(FontId::new(11.0, theme::family_semibold()))
+                .color(text),
+        )
+        .fill(fill)
+        .stroke(stroke)
+        .corner_radius(7),
+    )
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn analysis_panel(
@@ -215,28 +257,83 @@ fn analysis_panel(
     let mode_before = analysis.mode;
     ui.add_space(2.0);
     ui.label(
-        RichText::new("SIMULATION")
+        RichText::new("ANALYSIS WORKSPACES")
             .font(FontId::new(9.0, theme::family_semibold()))
             .color(theme::TEXT_MUTED),
     );
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().button_padding = vec2(4.0, 2.0);
-        if toggle_button(ui, "Power", analysis.mode == AnalysisMode::Power).clicked() {
-            analysis.mode = AnalysisMode::Power;
-        }
-        if toggle_button(ui, "Thermal", analysis.mode == AnalysisMode::Thermal).clicked() {
-            analysis.mode = AnalysisMode::Thermal;
-        }
-        if toggle_button(ui, "PI", analysis.mode == AnalysisMode::PowerIntegrity).clicked() {
-            analysis.mode = AnalysisMode::PowerIntegrity;
-        }
-        if toggle_button(ui, "Switch", analysis.mode == AnalysisMode::Switching).clicked() {
-            analysis.mode = AnalysisMode::Switching;
-        }
-        if toggle_button(ui, "SI", analysis.mode == AnalysisMode::SignalIntegrity).clicked() {
-            analysis.mode = AnalysisMode::SignalIntegrity;
-        }
-    });
+    let button_width = ((ui.available_width() - 8.0) * 0.5).max(100.0);
+    let mut next_mode = None;
+    egui::Grid::new("analysis_workspace_modes")
+        .num_columns(2)
+        .spacing([8.0, 6.0])
+        .show(ui, |ui| {
+            if workspace_mode_button(
+                ui,
+                "Power Analysis",
+                analysis.mode == AnalysisMode::Power,
+                button_width,
+            )
+            .clicked()
+            {
+                next_mode = Some(AnalysisMode::Power);
+            }
+            if workspace_mode_button(
+                ui,
+                "Thermal",
+                analysis.mode == AnalysisMode::Thermal,
+                button_width,
+            )
+            .clicked()
+            {
+                next_mode = Some(AnalysisMode::Thermal);
+            }
+            ui.end_row();
+            if workspace_mode_button(
+                ui,
+                "Power Integrity",
+                analysis.mode == AnalysisMode::PowerIntegrity,
+                button_width,
+            )
+            .clicked()
+            {
+                next_mode = Some(AnalysisMode::PowerIntegrity);
+            }
+            if workspace_mode_button(
+                ui,
+                "Switching & EM",
+                analysis.mode == AnalysisMode::Switching,
+                button_width,
+            )
+            .clicked()
+            {
+                next_mode = Some(AnalysisMode::Switching);
+            }
+            ui.end_row();
+            if workspace_mode_button(
+                ui,
+                "Signal Integrity",
+                analysis.mode == AnalysisMode::SignalIntegrity,
+                button_width,
+            )
+            .clicked()
+            {
+                next_mode = Some(AnalysisMode::SignalIntegrity);
+            }
+            if workspace_mode_button(
+                ui,
+                "Revision Lab",
+                analysis.mode == AnalysisMode::RevisionLab,
+                button_width,
+            )
+            .clicked()
+            {
+                next_mode = Some(AnalysisMode::RevisionLab);
+            }
+            ui.end_row();
+        });
+    if let Some(mode) = next_mode {
+        analysis.mode = mode;
+    }
     if analysis.mode != mode_before {
         if analysis.mode != AnalysisMode::SignalIntegrity {
             analysis.si.playing = false;
@@ -264,6 +361,10 @@ fn analysis_panel(
         }
         AnalysisMode::Switching => {
             crate::switching_ui::show(ui, &mut analysis.switching);
+        }
+        AnalysisMode::RevisionLab => {
+            let revision = crate::revision_ui::show(ui, board, &mut analysis.revision);
+            outcome.export_markdown |= revision.export_markdown;
         }
     }
     outcome

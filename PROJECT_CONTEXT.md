@@ -98,7 +98,15 @@ Implemented and verified in 0.1.0:
   - new Switch workspace with engine check/background run, FastHenry R/L and
     RLC inputs/results; current mode selector uses compact wrapped buttons;
   - limits: loop not mapped from board copper; no component bodies/zones;
-    FasterCap/openEMS/Elmer not integrated; coupling and full-wave EM absent.
+  FasterCap/openEMS/Elmer not integrated; coupling and full-wave EM absent.
+- Revision/report slice:
+  - `cs-analysis::revision` canonical board summary + FNV-1a fingerprint +
+    component/net/stackup/metadata/count diff;
+  - Revision Lab baseline `.kicad_pcb` import (background in UI, blocking in
+    CLI startup), diff display and Markdown engineering report export;
+  - report includes board/inventory/power/revision/thermal/KiTherm/current/
+    switching/SI results with assumptions and explicit "not run" labels;
+  - Analyze workspace navigation now uses six full-name workspaces.
 - Native file dialogs, background import jobs, screenshot QA mode.
 - Unit and integration tests including deterministic fixtures and optional
   external-board connectivity regression tests.
@@ -124,13 +132,14 @@ Implemented and verified in 0.1.0:
   integrated.
 - Inner-layer stripline, loss-aware/multi-port signal integrity, crosstalk and
   eye diagrams.
-- Report generation, saved profiles/loss entries/analysis runs and result
-  caching.
+- HTML/PDF/CSV/JSON report formats, saved profiles/loss entries/analysis runs
+  and result caching; the session Markdown report and Revision Lab are
+  integrated.
 - STEP/VRML/glTF model loading (component bodies are package envelopes).
-- Project-file saving/reopening, durable recent-file management and revision
-  comparison.
-- Plugin system, report export, AI integration, Windows/macOS verification and
-  installers.
+- Project-file saving/reopening, durable recent-file management and
+  cross-session revision baselines; Revision Lab compares a loaded baseline
+  structurally within the session.
+- Plugin system, AI integration, Windows/macOS verification and installers.
 
 The reference four-switch buck-boost project in the surrounding workspace has
 an **empty placeholder `.kicad_pcb`**, but its four `.kicad_sch` files are
@@ -184,6 +193,7 @@ KiCad files ──► cs-kicad (project resolver + board/schematic/BOM + optiona
                                            ├── first-order microstrip SI
                                            ├── DC current distribution
                                            ├── lumped RLC ringing
+                                           ├── revision summary/diff
                                            └── connectivity/topology + losses
                                       cs-engines ──► optional KiTherm 3D thermal,
                                                       FastHenry U-loop
@@ -233,8 +243,8 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 ├── crates/
 │   ├── cs-core/          domain model + geometry + validation
 │   ├── cs-kicad/         S-expression parser + board/schematic/BOM/netlist import
-│   ├── cs-analysis/      thermal/SI/current/RLC, topology/operating point and loss engines
-│   ├── cs-engines/       optional external-process adapters (KiTherm 3D)
+│   ├── cs-analysis/      thermal/SI/current/RLC/revision, topology/operating point and loss engines
+│   ├── cs-engines/       optional external-process adapters (KiTherm 3D, FastHenry loop)
 │   └── cs-app/
 │       ├── src/          app, chrome, views, renderers, inspector, sidebar
 │       └── assets/       icon + OFL fonts
@@ -263,7 +273,7 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
   thermal finite volumes, per-layer DC sheet-current distribution, zero-
   thickness microstrip plus an ideal lossless transmission line, component
   reconciliation/provenance, topology/operating point, operating profiles,
-  first-order loss models, lumped RLC ringing and LTspice CSV normalization. Netlist connectivity
+  first-order loss models, lumped RLC ringing, revision summaries and LTspice CSV normalization. Netlist connectivity
   optionally invokes KiCad's `kicad-cli`;
   the first-party physics models and core inspection need no external solver
   binary or network service. Optional higher-fidelity thermal runs go through
@@ -332,7 +342,7 @@ hardware performance has not been benchmarked.
 Verification tooling (`rustfmt` 1.12.0 and Clippy 0.1.101) is installed in an
 isolated rustup toolchain because it was not present in the system Rust
 installation. `cargo fmt --check`, Clippy with `-D warnings`, and the
-120-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
+130-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
 at `~/.local/bin/fasthenry`; FasterCap, openEMS and Elmer are absent.
 
 `rfd`'s Linux backend uses the XDG desktop portal. On minimal systems without a
@@ -375,7 +385,9 @@ verification.
   absent and no coupling/full-wave EM exists. The RLC model is lumped with
   user-supplied capacitance and zero initial conditions. FastHenry's
   redistribution license remains unresolved and it stays external.
-- No reports, saved analysis runs, project files or revision comparison exist.
+- No saved analysis runs or project files. The Markdown report is assembled
+  from the current session only; Revision Lab compares a loaded baseline
+  structurally within the session and is not a full geometry/electrical diff.
 - No CI workflow or signed installers yet.
 - Application license is undecided (`UNLICENSED` in Cargo metadata). Font
   licenses and third-party crate licenses are documented; external full-physics
@@ -417,8 +429,9 @@ verification.
    Elmer/sweep selection and validation cases; then board-copper FastHenry
    extraction, aggressor/victim coupling, inner-layer stripline, loss-aware
    signal integrity and AC/skin-effect current.
-4. After that, FasterCap/openEMS adapters, revision comparison, reports,
-   optional AI assistance and the full workspace reorganization.
+4. After that, FasterCap/openEMS adapters, optional AI assistance, additional
+   report formats (HTML/PDF/CSV/JSON), cross-session revision persistence and
+   polish of the six workspaces (3D overlay/cancellation/remaining gaps).
 
 ## 11. Key reference links
 

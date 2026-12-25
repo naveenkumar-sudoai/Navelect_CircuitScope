@@ -13,6 +13,8 @@ pub mod pi_ui;
 pub mod polygon;
 pub mod power_ui;
 pub mod renderer3d;
+pub mod report;
+pub mod revision_ui;
 pub mod scene;
 pub mod shapes;
 pub mod sidebar;

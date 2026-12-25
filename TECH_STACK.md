@@ -22,6 +22,7 @@
 | Analysis policy | First-party `cs-analysis` for first-order thermal/SI, DC current, topology and losses; `cs-engines` for optional KiTherm 3D; other external adapters later | Own models are testable and offline; restrictive external solvers stay isolated and optional |
 | DC current distribution | First-party per-layer sheet-current finite-volume network, Jacobi-preconditioned CG, stackup/via barrels | Geometry-aware drop/loss current-density without an external field solver; explicitly DC |
 | Higher-fidelity thermal | Optional external KiTherm 0.3.0 + Gmsh + SPARTA/SciPy | Real 3D source/package thermal via an installed GPL/AGPL stack; not bundled or required |
+| Revision/report | First-party FNV-1a structural summary + Markdown renderer | Session revision comparison and report export with no new dependencies; explicitly summary-level |
 
 ## 2. Desktop framework evaluation
 

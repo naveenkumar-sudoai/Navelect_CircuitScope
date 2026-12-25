@@ -10,6 +10,7 @@ pub mod current;
 pub mod operating_point;
 pub mod power;
 pub mod power_stage;
+pub mod revision;
 pub mod signal;
 pub mod switching;
 pub mod thermal;
@@ -36,6 +37,10 @@ pub use power::{
 pub use power_stage::{
     HalfBridge, PowerStageAnalysis, PowerTopology, StageInductor, TopologySource,
     recognize_power_stage,
+};
+pub use revision::{
+    BoardRevision, RevisionComponent, RevisionComponentChange, RevisionDiff, RevisionFieldChange,
+    RevisionNet, RevisionNetChange, RevisionStackupLayer, compare_revisions, summarize_board,
 };
 pub use signal::{
     LineKind, MicrostripParameters, SignalError, SignalLine, StepResponse, Termination,

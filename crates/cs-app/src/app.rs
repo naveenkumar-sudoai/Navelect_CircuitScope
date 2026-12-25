@@ -91,6 +91,8 @@ pub struct LaunchOptions {
     pub waveform: Option<PathBuf>,
     pub power_startup: PowerStartupOptions,
     pub current_startup: CurrentStartupOptions,
+    pub baseline: Option<PathBuf>,
+    pub report: Option<PathBuf>,
 }
 
 enum LoadState {
@@ -145,6 +147,8 @@ pub struct CircuitScopeApp {
     initial_waveform: Option<PathBuf>,
     initial_power_startup: PowerStartupOptions,
     initial_current_startup: CurrentStartupOptions,
+    initial_baseline: Option<PathBuf>,
+    initial_report: Option<PathBuf>,
     initial_display_pending: bool,
     frame_index: u64,
 }
@@ -179,7 +183,9 @@ impl CircuitScopeApp {
             || options.analyze_signal
             || options.waveform.is_some()
             || !options.power_startup.is_empty()
-            || !options.current_startup.is_empty();
+            || !options.current_startup.is_empty()
+            || options.baseline.is_some()
+            || options.report.is_some();
         let mut app = Self {
             document: None,
             view_mode: options.view,
@@ -206,6 +212,8 @@ impl CircuitScopeApp {
             initial_waveform: options.waveform,
             initial_power_startup: options.power_startup,
             initial_current_startup: options.current_startup,
+            initial_baseline: options.baseline,
+            initial_report: options.report,
             initial_display_pending,
             frame_index: 0,
         };
@@ -370,6 +378,27 @@ impl CircuitScopeApp {
                             &mut document,
                             &self.initial_current_startup,
                         ));
+                    }
+                    if let Some(path) = self.initial_baseline.clone() {
+                        if let Err(error) = document
+                            .analysis
+                            .revision
+                            .load_baseline_blocking(&document.project.board, path)
+                        {
+                            launch_errors.push(error);
+                        }
+                        if self.initial_analysis_mode.is_none() {
+                            document.analysis.mode = AnalysisMode::RevisionLab;
+                        }
+                    }
+                    if let Some(path) = self.initial_report.clone() {
+                        let report = crate::report::render_markdown(
+                            &document.project.board,
+                            &document.analysis,
+                        );
+                        if let Err(error) = crate::report::write_markdown(&path, &report) {
+                            launch_errors.push(error);
+                        }
                     }
                     self.initial_display_pending = false;
                 }

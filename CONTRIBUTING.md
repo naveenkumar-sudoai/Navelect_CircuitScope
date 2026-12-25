@@ -127,6 +127,9 @@ cargo run --release -- board.kicad_pcb --view 3d --scene stack \
   an independent reference, explicit source/sink boundary conditions and clear
   exclusions; never approximate a board with one lumped resistor or infer
   operating current from a net name.
+- Revision/report changes must keep "not run" sections explicit, state the
+  summary-level fingerprint/diff scope, and never imply persistence or
+  sign-off. Report renderers need tests for both missing and solved analyses.
 - Add small synthetic BOM/workbook/waveform fixtures for parser behavior.
   Provider/datasheet network work must be optional and provenance-preserving.
 - Keep the Power Analysis UI limitations text in sync with the implemented

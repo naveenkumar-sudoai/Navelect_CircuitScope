@@ -462,6 +462,38 @@ integration, coupling and 3D/field visualization remain outstanding. FastHenry
 stays external because its upstream license file is missing; Nixpkgs packages
 it as LGPL-2.0-only.
 
+## ADR-0021 — Structural Revision Lab, session Markdown report and six-workspace navigation
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** The analysis results need a reviewable lifecycle without turning
+the application into a database or a full geometry diff tool. A revision
+comparison should identify design changes without modifying either project, and
+an engineering report must preserve the distinction between solved results,
+not-run analyses and model limitations. The Analyze tab had grown by adding
+Power Integrity and Switching & EM modes; a clearer workspace navigation was
+needed while keeping PCB inspection.
+
+**Decision:** Add a deterministic `BoardRevision` summary and an FNV-1a summary
+fingerprint (explicitly not cryptographic) in `cs-analysis::revision`, with
+component/net/stackup/metadata/count diffs. Add a Revision Lab that loads a
+baseline `.kicad_pcb` without editing it (background import in the UI,
+synchronous on CLI startup) and keeps the baseline in session state. Add a
+Markdown report renderer in `cs-app::report` that includes the board,
+inventory, power/profile/loss context, revision diff and every currently held
+analysis result, with explicit "not run" labels and assumptions/warnings; CLI
+`--analysis revision`, `--baseline` and `--report` expose the same path.
+Reorganize the Analyze navigation into a two-column six-workspace grid
+(Power Analysis, Thermal, Power Integrity, Switching & EM, Signal Integrity,
+Revision Lab) and retain Layers/Parts/Nets/Issues.
+
+**Consequences:** Revision comparison and session reports are usable without
+adding persistence, report formats or dependencies beyond existing UI crates.
+Baselines are not persisted, the comparison is structural/summary-level, and
+reports are Markdown-only and not sign-off. HTML/PDF/CSV/JSON, segment-level
+geometry/electrical diffs and cross-session baselines remain future work.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose

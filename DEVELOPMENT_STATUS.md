@@ -24,6 +24,10 @@ copper with per-layer density, voltage drop, copper loss and a 2D overlay.
 The Switching & EM workspace invokes the installed FastHenry2 on a
 user-defined U-loop for port R/L and feeds a lumped series-RLC step model for
 overshoot/ringing metrics; coupling and full-wave EM remain unimplemented.
+Revision Lab compares the current board with a loaded baseline `.kicad_pcb`
+using a structural summary diff, and a Markdown engineering report captures
+the session's analyses. The Analyze tab now presents the six target
+workspaces while keeping Layers/Parts/Nets/Issues inspection.
 These are deliberately narrow models with explicit limits; datasheet content,
 general CFD/radiation/airflow/transient thermal, EM and parasitic analysis are
 not implemented.
@@ -365,6 +369,39 @@ The Phase 1 foundation is usable. It is not a completed product.
     were not built from source. Elmer remains optional/absent for KiTherm;
   - aggressor/victim coupling and full-wave EM are not implemented.
 
+### Revision Lab and engineering reports
+
+- `cs-analysis::revision`:
+  - builds a canonical `BoardRevision` summary (file/generator metadata,
+    stackup, sorted components, net summaries, track/via/zone/finding counts);
+  - computes a deterministic 16-hex FNV-1a fingerprint over the structural
+    summary (not cryptographic);
+  - compares baseline/current revisions and reports added/removed/changed
+    components, added/removed/changed nets, stackup changes, metadata changes
+    and count changes, with component and net field-level details.
+- Revision Lab:
+  - current board summary and a baseline `.kicad_pcb` chosen through the file
+    dialog (background import) or `--baseline` (synchronous CLI startup);
+  - collapsible diff views and explicit summary-level scope;
+  - baseline is session-only and is not persisted across app restarts.
+- Markdown engineering report (`cs-app::report`):
+  - exports the board summary, import findings, component inventory table,
+    topology/power-stage evidence, active profile/operating-point estimate,
+    loss entries and LTspice metrics, revision diff, built-in thermal,
+    KiTherm, DC current, switching/FastHenry/RLC and SI results, plus
+    assumptions, warnings and model limitations;
+  - unrun analyses are labelled "not run"; no numerical values are invented;
+  - CLI `--report <PATH>` writes the report after startup analyses (and
+    `--baseline` diff when provided). The UI offers a Markdown export dialog
+    from Revision Lab.
+  - Markdown is the only export format currently; HTML/PDF/CSV/JSON are not
+    implemented.
+- Workspace navigation:
+  - the Analyze tab now has six named workspaces in a two-column grid:
+    Power Analysis, Thermal, Power Integrity, Switching & EM, Signal
+    Integrity and Revision Lab;
+  - Layers/Parts/Nets/Issues remain the board-inspection tabs.
+
 ### Platform/operations
 
 - Background import thread (UI is not blocked by parsing).
@@ -377,7 +414,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 120 tests
+cargo test --workspace --locked      # 130 tests
 ```
 
 Current count after the last additions:
@@ -386,16 +423,18 @@ Current count after the last additions:
 - `cs-kicad` unit tests: 14 (including schematic/BOM/CSV/XLSX and netlist
   export/parser/root resolution); deterministic
   integration tests: 6.
-- `cs-analysis`: 47 tests (4 thermal, 10 signal-integrity/geometry, 3 component
+- `cs-analysis`: 51 tests (4 thermal, 10 signal-integrity/geometry, 3 component
   inventory, 3 power-stage recognition, 6 operating-point, 6 operating/loss,
-  6 LTspice-waveform, 6 current-distribution and 3 RLC switching-ringing).
+  6 LTspice-waveform, 6 current-distribution, 3 RLC switching-ringing and 4
+  revision summary/diff).
 - `cs-engines`: 7 tests (2 KiTherm adapter unit tests, 1 opt-in KiTherm run,
   3 FastHenry adapter/deck/parser tests and 1 opt-in FastHenry loop run).
-- `cs-app` library tests: 30 (including current-startup mapping, PI selection/
-  request mapping, background current solve, RLC workspace responses and an
-  opt-in background FastHenry run).
-- Binary/CLI tests: 10.
-- **Total: 120**. Optional external-board, external-power-board,
+- `cs-app` library tests: 35 (including current-startup mapping, PI selection/
+  request mapping, background current solve, RLC workspace responses, an
+  opt-in background FastHenry run, report render/write, Revision Lab baseline
+  import and diff).
+- Binary/CLI tests: 11.
+- **Total: 130**. Optional external-board, external-power-board,
   external-KiTherm, external-current-board and FastHenry loop tests are
   included; they return early unless the matching environment variable is set.
 
@@ -447,6 +486,11 @@ Tests cover:
   dimensions and the opt-in real loop run.
 - RLC switching response: underdamped, critically damped, overdamped and
   invalid-input cases; app-level RLC metric population.
+- Revision summary/diff: deterministic fingerprints, identical boards, changed
+  component values, moved/removed components and added nets.
+- Report rendering: not-run labels, component inventory/table, solved
+  thermal/current sections, explicit path write, Revision Lab blocking
+  baseline comparison and background baseline import.
 
 External-board smoke/regression checks (`CIRCUITSCOPE_REFERENCE_PCB`) were run
 against:
@@ -526,6 +570,13 @@ Real-board checks run through the application at this snapshot:
   natural frequency, 85.4468 % overshoot and 1.85447 V peak; critically damped
   (20 Ω) and overdamped (100 Ω) cases have no overshoot. These are analytical
   checks of the lumped model, not hardware validation.
+- **Revision Lab and report, SGP40-D-R4 vs fixture baseline:** the structural
+  diff reported 13 added components, 0 removed, 2 changed; 4 added nets,
+  1 removed, 1 changed; 5 stackup and 8 count changes. The CLI
+  `--baseline ... --report ...` path wrote a Markdown report containing the
+  board summary, 14-component inventory table, import findings, baseline diff,
+  "not run" analysis sections and model limitations. Revision equality,
+  component move/value change and added-net cases are unit-tested.
 
 Additional verification in the handoff environment:
 
@@ -534,8 +585,9 @@ Additional verification in the handoff environment:
 - A release build (`scripts/install-local.sh`) containing connectivity/
   topology/operating-point, the optional KiTherm adapter, the DC
   current-distribution/Power Integrity slices and the FastHenry/RLC
-  Switching & EM workspace completed and was installed to `~/.local`.
-  `cargo test --workspace --locked` passed all 120 tests.
+  Switching & EM workspace plus Revision Lab/report export completed and was
+  installed to `~/.local`. `cargo test --workspace --locked` passed all 130
+  tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
   desktop entry passes `desktop-file-validate`. The installed launcher uses
@@ -549,7 +601,9 @@ Additional verification in the handoff environment:
   --iout 5 --fsw 100000 --power-component Q1`. The new release also completed
   installed `--screenshot` runs for the Thermal panel with the KiTherm engine
   section and Power Integrity overlays for `/VCC` (J2→C1) and `GND` (J2→C1)
-  at 0.1 A / 0.25 mm, and the Switching & EM workspace, all with exit code 0.
+  at 0.1 A / 0.25 mm, the Switching & EM workspace, and Revision Lab with the
+  fixture baseline, all with exit code 0. The installed binary also wrote an
+  end-to-end `--baseline ... --report ...` Markdown report.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -596,6 +650,9 @@ captured for:
 - Switching & EM workspace with the FastHenry U-loop controls, RLC fields and
   engine/readiness notes (panel layout; engine buttons are not pointer-driven
   in this screenshot);
+- six-workspace Analyze navigation (Power Analysis, Thermal, Power Integrity,
+  Switching & EM, Signal Integrity, Revision Lab) and Revision Lab showing a
+  loaded baseline, current summary and a real component/net/stackup diff;
 - 4-layer `sneaky_assistant` board: 2D and 3D exploded stack;
 - valid empty board;
 - bad path error state.
@@ -641,11 +698,12 @@ compositing were exercised; performance on real GPUs is not benchmarked.
   separately; Elmer is absent/optional for KiTherm.
 - Inner-layer stripline, coplanar coupling, conductor-thickness/dispersion/
   loss-aware signal integrity, crosstalk and eye diagrams.
-- Result caches, report generation and persistence of profiles/loss entries/
-  analysis runs.
+- Result caches and persistence of profiles/loss entries/analysis runs;
+  HTML/PDF/CSV/JSON report formats beyond the Markdown engineering report.
 - STEP/VRML/glTF loading.
 - Custom-pad exact geometry.
-- Saving a reusable project file or viewing revision comparisons.
+- Saving a reusable project file; the Revision Lab baseline is session-only and
+  the comparison is a structural summary, not a full geometry diff.
 - Durable recent-file list.
 - Plugin/extensibility manager.
 - CI workflow and cross-platform installers.
@@ -719,6 +777,13 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 23. The RLC ringing model is lumped and requires user capacitance; it assumes
     zero initial conditions and does not model the switch, diode/MOSFET
     nonlinearity, parasitic distributions or component frequency dependence.
+24. Revision comparison is a structural summary, not a segment-by-segment
+    geometry or electrical diff. The FNV-1a fingerprint is not cryptographic;
+    the baseline file is session-only and is not persisted across app restarts.
+25. Engineering reports are Markdown-only and generated from current session
+    state. HTML/PDF/CSV/JSON, report templates, saved profiles/runs and
+    re-opening a report project are not implemented. The report is not a
+    sign-off document.
 
 ## Immediate next steps
 
@@ -737,9 +802,12 @@ compositing were exercised; performance on real GPUs is not benchmarked.
    paths, transient cases, AC/skin-effect and multi-terminal current
    distribution, inner-layer stripline, loss-aware signal integrity, then
    board-copper FastHenry extraction, aggressor/victim coupling, FasterCap and
-   openEMS adapters; follow with revision comparison, reports and the
-   Power Analysis/Thermal/Power Integrity/Switching & EM/Signal Integrity/
-   Revision Lab workspace reorganization.
+   openEMS adapters.
+7. Add optional, user-configured AI assistance for datasheet/missing-parameter
+   explanations and prompt generation only; no AI output may determine
+   numerical physics. Continue datasheet retrieval and validate all AI/user
+   suggestions with visible provenance and confirmation. Polish the six
+   workspaces and address remaining 3D-overlay/cancellation UX gaps.
 
 See [ROADMAP.md](ROADMAP.md) for phase detail and [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)
 for the handoff brief.

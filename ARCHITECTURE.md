@@ -6,10 +6,14 @@
 > signal integrity, component
 > reconciliation/classification, KiCad-netlist topology recognition,
 > ideal-CCM operating-point estimation, loss models and LTspice waveform
-> normalization. An optional `cs-engines` adapter runs real headless KiTherm
+> normalization plus board revision summaries/diffs. An optional
+> `cs-engines` adapter runs real headless KiTherm
 > 3D thermal cases via Gmsh and KiTherm's own solver. General CFD/EM and other
 > external engines remain planned; a FastHenry U-loop adapter and RLC
-> switching-ringing model are integrated. Last reviewed 2026-12-25.
+> switching-ringing model are integrated. The Analyze tab is organized into
+> Power Analysis, Thermal, Power Integrity, Switching & EM, Signal Integrity
+> and Revision Lab; Revision Lab can export a Markdown session report. Last
+> reviewed 2026-12-25.
 
 ## 1. System overview
 
@@ -35,7 +39,7 @@ tested without starting a window.
                                  │
                                  ├──────────────► cs-analysis
                                  │               thermal + microstrip SI + DC current
-                                 │               + connectivity/topology/loss/RLC engines
+                                 │               + connectivity/topology/loss/RLC/revision engines
                                  │               (no UI, first-party models)
                                  │
                                  ├──────────────► cs-engines
@@ -194,6 +198,10 @@ The current slice contains:
   natural/ringing frequency, overshoot, peak and settling time), with explicit
   zero-initial-condition and lumped-model assumptions. It consumes loop R/L
   from FastHenry or user inputs and requires a user-supplied capacitance.
+- `revision` — canonical structural `BoardRevision` summaries, FNV-1a
+  fingerprints (not cryptographic), and baseline/current diffs for components,
+  nets, stackup, metadata and counts. It is a summary-level, not a full
+  geometry or electrical diff.
 - `signal` — selected-net outer-layer microstrip extraction from stackup
   dielectric thickness/permittivity, nearest inward reference-plane coverage
   checks and the classic zero-thickness microstrip equations. A lossless
@@ -256,9 +264,11 @@ Application modules:
 |---|---|
 | `app.rs` | eframe application, load/dialog jobs, top/status chrome, keyboard shortcuts, screenshot mode, selection spec resolution |
 | `document.rs` | Open project workspace state: layer visibility, selection, net highlight, measurement, cameras, cached render data, current GPU scene |
-| `analysis.rs` | Analysis workspace mode selector/state, thermal readiness and solve dispatch, overlay gating, KiTherm/FastHenry background state, power/current/switching state ownership |
+| `analysis.rs` | Six-workspace Analyze navigation, thermal readiness and solve dispatch, overlay gating, KiTherm/FastHenry background state, power/current/switching/revision state ownership and report-export dispatch |
 | `pi_ui.rs` | Power Integrity workspace: net/pad selection, current/grid/material controls, background DC solve, stale-result handling, result/terminal/layer tables and overlay-layer controls |
 | `switching_ui.rs` | Switching & EM workspace: FastHenry U-loop controls/readiness/background solve, RLC overshoot inputs/results and explicit coupling/EM gaps |
+| `revision_ui.rs` | Revision Lab: current summary, baseline `.kicad_pcb` import (background UI/blocking CLI), structural diff views and Markdown report request |
+| `report.rs` | Markdown engineering report renderer and explicit-path export for the current session |
 | `signal_ui.rs` | Selected-net signal state, microstrip extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
 | `power_ui.rs` | Power project-summary/netlist counts, connectivity-backed topology evidence, component/provenance/pin-net inspection, operating profiles/operating-point estimate, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
@@ -293,7 +303,8 @@ Application modules:
 - `AnalysisState` (thermal settings/powers/result, SI state and the active
   analysis mode, component inventory, operating profiles and loss entries,
   Power Integrity net/terminals/settings/background receiver/result, KiTherm
-  environment/background receiver/result, Switching & EM FastHenry/RLC state),
+  environment/background receiver/result, Switching & EM FastHenry/RLC state,
+  Revision Lab current/baseline/diff and report status),
 - a cached `Arc<GpuScene>` and a dirty flag.
 
 `Document::ensure_scene` rebuilds the CPU scene when 3D layer visibility, net
@@ -417,6 +428,9 @@ and permits future result volumes/meshes to reuse the same path.
   Cancellation and multi-terminal UI operation are future work.
 - FastHenry U-loop runs use the same background-thread/stale-request pattern;
   the RLC calculation is cheap and synchronous.
+- Revision Lab baseline imports run on a background thread from the UI and
+  synchronously on CLI startup (`--baseline`) so `--report` can include the
+  completed diff. Report rendering/writing is synchronous.
 
 There is no async runtime or network client in the core path.
 
@@ -502,8 +516,9 @@ exist today: `cs-core`, `cs-kicad`, `cs-analysis` and `cs-app`.
 | Simulation orchestration | `cs-analysis` direct calls + `cs-engines` external adapters | partial (direct thermal/SI/loss-to-thermal calls, background DC-current, FastHenry and KiTherm runs; no generic job/cancel interface) |
 | 2D renderer | `cs-app::view2d` | present |
 | 3D renderer | `cs-app::view3d` + `renderer3d` + `scene` | present |
-| Result processing | `cs-analysis` types + `cs-app` views; `cs-results` future | partial (in-memory thermal/SI/power/current/RLC results; no persistence/cache) |
-| Report generation | `cs-report` planned | Phase 7 |
+| Result processing | `cs-analysis` types + `cs-app` views; `cs-results` future | partial (in-memory thermal/SI/power/current/RLC/revision results; no persistence/cache) |
+| Revision comparison | `cs-analysis::revision` + `cs-app::revision_ui` | partial (session baseline structural summary diff; no segment geometry, baseline persistence or electrical result diff) |
+| Report generation | `cs-app::report` (Markdown) | partial (session Markdown report; no HTML/PDF/CSV/JSON, templates or saved runs) |
 | Local project DB | `cs-store` planned | Phase 2/3 |
 | Optional AI | `cs-ai` optional planned | Phase 8 |
 | Plugin/extension manager | `cs-plugins`/host API planned | Phase 8 |
@@ -579,6 +594,11 @@ Adapters must not claim a result is valid beyond its model. See
     LGPL-2.0-only), so it remains external. FasterCap/openEMS are absent, no
     capacitance, coupling or full-wave solver is available, and the RLC model
     is lumped with user-supplied capacitance.
+13. **Revision/report is a session-level structural workflow.** The FNV-1a
+    fingerprint is not cryptographic and the diff is not a segment-by-segment
+    geometry or electrical comparison. Baselines are not persisted across app
+    restarts, reports are Markdown only, and missing analyses are explicitly
+    listed as not run rather than inferred.
 
 ## 10. Related documents
 

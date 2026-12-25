@@ -43,7 +43,7 @@ OPTIONS:
                             Per-surface convection coefficient (default 10)
         --grid <MM>         Thermal grid cell size (default 0.5 mm)
         --solve-thermal     Run the board-level steady-state thermal solver
-        --analysis <thermal|signal|power|pi|switching>
+        --analysis <thermal|signal|power|pi|switching|revision>
                             Initial simulation mode
         --vin <V>           Power-stage input voltage
         --vout <V>          Power-stage output voltage
@@ -64,6 +64,8 @@ OPTIONS:
         --current-grid <MM>
                             Current-distribution grid (default 0.5 mm)
         --solve-current     Run the DC current-distribution solver
+        --baseline <PATH>   Load a baseline .kicad_pcb for Revision Lab
+        --report <PATH>     Write a Markdown engineering report after startup analyses
     -h, --help              Print this help
     -V, --version           Print the application version
 
@@ -95,6 +97,8 @@ struct CliOptions {
     waveform: Option<PathBuf>,
     power_startup: PowerStartupOptions,
     current_startup: CurrentStartupOptions,
+    baseline: Option<PathBuf>,
+    report: Option<PathBuf>,
     help: bool,
     version: bool,
 }
@@ -122,6 +126,8 @@ impl Default for CliOptions {
             waveform: None,
             power_startup: PowerStartupOptions::default(),
             current_startup: CurrentStartupOptions::default(),
+            baseline: None,
+            report: None,
             help: false,
             version: false,
         }
@@ -182,6 +188,8 @@ fn main() -> ExitCode {
         waveform: options.waveform,
         power_startup: options.power_startup,
         current_startup: options.current_startup,
+        baseline: options.baseline,
+        report: options.report,
     };
     let result = eframe::run_native(
         "Navelect CircuitScope",
@@ -328,9 +336,10 @@ fn parse_args(arguments: impl Iterator<Item = String>) -> Result<CliOptions, Str
                     "power" => AnalysisMode::Power,
                     "pi" | "current" | "power-integrity" => AnalysisMode::PowerIntegrity,
                     "switch" | "switching" | "em" | "switching-em" => AnalysisMode::Switching,
+                    "revision" | "revision-lab" | "compare" => AnalysisMode::RevisionLab,
                     other => {
                         return Err(format!(
-                            "unknown analysis '{other}'; expected 'thermal', 'signal', 'power', 'pi' or 'switching'"
+                            "unknown analysis '{other}'; expected 'thermal', 'signal', 'power', 'pi', 'switching' or 'revision'"
                         ));
                     }
                 });
@@ -423,6 +432,18 @@ fn parse_args(arguments: impl Iterator<Item = String>) -> Result<CliOptions, Str
                 options.current_startup.grid_mm = Some(value);
             }
             "--solve-current" => options.current_startup.solve = true,
+            "--baseline" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| "--baseline requires a .kicad_pcb path".to_owned())?;
+                options.baseline = Some(PathBuf::from(value));
+            }
+            "--report" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| "--report requires an output path".to_owned())?;
+                options.report = Some(PathBuf::from(value));
+            }
             "--width" => {
                 let value = arguments
                     .next()
@@ -664,6 +685,22 @@ mod tests {
                 .analysis_mode,
             Some(AnalysisMode::Switching)
         );
+    }
+
+    #[test]
+    fn parses_revision_analysis_mode() {
+        let options = parse(&["board.kicad_pcb", "--analysis", "revision"]).unwrap();
+        assert_eq!(options.analysis_mode, Some(AnalysisMode::RevisionLab));
+        assert_eq!(
+            parse(&["board.kicad_pcb", "--analysis", "revision-lab"])
+                .unwrap()
+                .analysis_mode,
+            Some(AnalysisMode::RevisionLab)
+        );
+        let options = parse(&["board.kicad_pcb", "--baseline", "prev.kicad_pcb"]).unwrap();
+        assert_eq!(options.baseline, Some(PathBuf::from("prev.kicad_pcb")));
+        let options = parse(&["board.kicad_pcb", "--report", "report.md"]).unwrap();
+        assert_eq!(options.report, Some(PathBuf::from("report.md")));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Validation Log
 
-**Snapshot:** 2026-12-25 · v0.1.0 power-analysis, current-distribution and switching-loop preview<br>
+**Snapshot:** 2026-12-25 · v0.1.0 power-analysis, current-distribution, switching-loop and revision preview<br>
 **Environment:** Fedora Linux 44, Rust stable 1.101.0, `kicad-cli` 10.0.9,
 optional KiTherm v0.3.0 + Gmsh 4.15.2 + SPARTA 0.3.9 (GPU), FastHenry 3.0.1,
 Mesa llvmpipe software Vulkan
@@ -9,7 +9,7 @@ FasterCap, openEMS and Elmer are not installed.
 
 This log records what was actually verified for import, geometry, rendering,
 interaction and the current first-order analysis/power slices. The thermal,
-signal-integrity, DC-current, FastHenry/RLC and power-loss checks below
+signal-integrity, DC-current, FastHenry/RLC, revision/report and power-loss checks below
 validate narrow models against
 analytical cases, encoded examples and fixture/UI wiring; they are **not**
 sign-off, measurement validation or full-physics solver validation.
@@ -22,7 +22,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **120 tests passed, 0 failed**.
+Result at the snapshot: **130 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -41,7 +41,7 @@ Coverage by area:
   recognition (3 tests), ideal-CCM operating point (6 tests), operating/loss
   (6 tests), LTspice waveform cases (6 tests) and DC current-distribution
   analytics/terminal handling (6 tests) plus RLC switching-ringing analytics
-  (3 tests).
+  (3 tests) and revision summary/diff cases (4 tests).
 - `cs-app`: polygon-with-holes/islands, pad shapes/rotation, 2D hit-testing,
   2D bottom-view coordinate round-trip, 3D ray-AABB and projected picking,
   scene generation for board/stack, visibility switching, selection/net
@@ -51,20 +51,21 @@ Coverage by area:
   options, thermal KiTherm request mapping, current-startup mapping, PI
   selection/request construction, background current solve and loss-to-thermal
   wiring, RLC workspace response tests and an opt-in background FastHenry
-  run (30 tests).
+  run, report rendering/write, Revision Lab baseline import/diff (35 tests).
 - `cs-engines`: KiTherm duplicate-power/convention-boundary checks and opt-in
   real KiTherm run; FastHenry deck construction, `Zc.mat` parsing, invalid
   dimensions and the opt-in real U-loop run (7 tests).
 - binary/CLI: display, thermal, signal-integrity, power, waveform and Power
-  Integrity/switching option parsing, power operating conditions, current
-  conditions and invalid-value rejection (10 tests).
+  Integrity/switching/revision option parsing, baseline/report options, power
+  operating conditions, current conditions and invalid-value rejection
+  (11 tests).
 
 The optional real-board test returns early if `CIRCUITSCOPE_REFERENCE_PCB` is
 unset; the optional reference power-project test similarly uses
 `CIRCUITSCOPE_REFERENCE_POWER_BOARD`, the KiTherm test uses
 `CIRCUITSCOPE_KITHERM_TEST_BOARD`, the current-distribution test uses
 `CIRCUITSCOPE_CURRENT_TEST_BOARD`, and the FastHenry loop test uses
-`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 120 count.
+`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 130 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -237,6 +238,22 @@ The automated analysis checks are:
   controls. Its engine buttons were not pointer-automated; the FastHenry/RLC
   computations were exercised through the engine and state tests.
 
+### Revision Lab and reports
+
+- Revision unit tests cover deterministic fingerprints, identical revisions,
+  changed/moved/removed components and added nets.
+- Revision Lab tests import the fixture as a baseline synchronously and in a
+  background thread; the background path is also exercised through the panel
+  state.
+- Report tests cover not-run labels, component inventory output, a solved
+  thermal and DC-current section, and explicit Markdown write/readback.
+- An end-to-end CLI run loaded SGP40-D-R4, compared it with the fixture
+  baseline, and wrote a Markdown report. The diff reported 13 component
+  additions, 0 removals and 2 changed components; 4 added nets, 1 removed and
+  1 changed; 5 stackup and 8 count changes. The generated report included the
+  board summary, inventory table, baseline diff, and labelled "not run"
+  sections for analyses not executed.
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -325,9 +342,13 @@ Checked states:
   source and C1 pad 2 as sink, solved through the CLI startup path; the 2D
   F.Cu current-density overlay, legend, terminal/layer tables and warnings are
   visible.
-- Switching & EM workspace with the compact mode row, FastHenry U-loop fields,
-  RLC fields and the truthful coupling/openEMS note; engine buttons were not
-  pointer-automated in the screenshot state.
+- six-workspace Analyze navigation and the Switching & EM workspace with
+  FastHenry U-loop fields, RLC fields and the truthful coupling/openEMS note;
+  engine buttons were not pointer-automated in the screenshot state.
+- Revision Lab with the current summary and a loaded fixture baseline showing
+  component/net/stackup/count diffs; the report export button was rendered but
+  the file dialog was not pointer-automated. The same report path was exercised
+  through the CLI `--baseline`/`--report` startup route.
 
 State/CLI checks (these use the same document operations as the UI controls):
 
@@ -403,6 +424,10 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
 - the Switching & EM Check/Run/Use-R/L/Calculate buttons and mesh controls; the
   panel was rendered, while the engine operations were exercised through unit
   and opt-in external tests rather than pointer automation;
+- the six-workspace navigation buttons, Revision Lab baseline file dialog,
+  report export file dialog and baseline-clear button; the CLI
+  `--baseline`/`--report` route and unit tests exercised the underlying
+  operations and rendering, not pointer clicks;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);
@@ -466,6 +491,9 @@ some show external user projects. Do not publish those without permission.
   user-entered U-loop is tested), aggressor/victim coupling, FasterCap
   capacitance extraction, openEMS full-wave EM, and RLC predictions against
   hardware or a switching-device simulation.
+- Segment-level geometry or electrical revision diffs, cross-app baseline
+  persistence, HTML/PDF/CSV/JSON report formats, report templates/reopening,
+  and reports as sign-off documents.
 - Diode-rectified/topology variants beyond the supported four-switch and
   synchronous buck/boost recognition (diode-rectified, transformer-isolated,
   parallel-device, multi-stage/ambiguous networks).

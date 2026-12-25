@@ -268,13 +268,29 @@ Still to do:
 
 ## Phase 7 — Reports and comparisons
 
-**Status: Planned**
+**Status: Partial — session Markdown report and structural Revision Lab implemented**
 
-- PDF, CSV, JSON and reusable project files.
-- Report sections: overview, component provenance, operating conditions, solver
-  version/configuration, methods, results, hotspots, warnings, limitations and
-  assumptions.
-- Board revision comparison (geometry, stackup and results).
+Implemented:
+
+- Revision Lab loads a baseline `.kicad_pcb`, computes canonical board
+  summaries and FNV-1a fingerprints, and reports added/removed/changed
+  components, nets, stackup, metadata and counts.
+- Markdown engineering report covers board summary, findings, component
+  inventory table, topology/power-stage evidence, operating profile and
+  estimated currents/losses, baseline diff, built-in thermal, KiTherm, DC
+  current, switching/FastHenry/RLC, SI, assumptions, warnings and limitations.
+  Unrun analyses are labelled explicitly.
+- CLI `--analysis revision`, `--baseline <PATH>` and `--report <PATH>`.
+- Analyze navigation is reorganized into Power Analysis, Thermal, Power
+  Integrity, Switching & EM, Signal Integrity and Revision Lab while retaining
+  Layers/Parts/Nets/Issues inspection.
+
+Still to do:
+
+- HTML/PDF/CSV/JSON report formats, reusable report templates and saved
+  project/report reopening.
+- Segment-level geometry and electrical-result revision diffs; cross-session
+  baseline persistence.
 - Reproducible run metadata and result caches.
 
 ## Phase 8 — Advanced features
@@ -307,6 +323,9 @@ remain fully functional without it.
    loss-aware signal integrity; AC/skin-effect current distribution; board-
    copper FastHenry extraction, aggressor/victim coupling and FasterCap/openEMS
    through validated adapters.
+7. Add optional, user-configured AI assistance for datasheet/missing-parameter
+   explanations only (never numerical authority); add HTML/PDF/CSV/JSON report
+   formats and cross-session revision baselines.
 
 ## Cross-cutting definition of done
 

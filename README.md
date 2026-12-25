@@ -10,7 +10,7 @@ decoration.
 
 ![Navelect CircuitScope welcome screen](docs/images/welcome.png)
 
-> **Power-analysis, current-distribution and switching-loop preview (0.1.0).** Import, structural validation, 2D/3D
+> **Power-analysis, current-distribution, switching-loop and revision preview (0.1.0).** Import, structural validation, 2D/3D
 > visualisation, board-plane thermal, first-order signal integrity and a power
 > project-understanding/loss workflow are implemented. The power slice reads
 > schematic symbols and BOM tables (CSV/TSV/XLSX), extracts KiCad schematic
@@ -24,6 +24,11 @@ decoration.
 > turns its R/L plus a user capacitance into lumped RLC overshoot/ringing
 > metrics. Coupling, FasterCap, openEMS and board-derived FastHenry extraction
 > are not implemented.
+> A Revision Lab compares the current board with a loaded baseline `.kicad_pcb`
+> and exports a Markdown engineering report of the session. The Analyze tab is
+> organized as Power Analysis, Thermal, Power Integrity, Switching & EM,
+> Signal Integrity and Revision Lab while retaining Layers/Parts/Nets/Issues
+> inspection.
 > An optional KiTherm adapter can
 > run a real 3D Gmsh/SPARTA-or-SciPy board/package thermal case. It is not a
 > full circuit simulator, datasheet/provider extraction system, CFD/EM suite
@@ -95,6 +100,15 @@ decoration.
   ringing frequency, overshoot, peak voltage and settling time. The loop
   geometry is user-entered and is not mapped from board copper; capacitance is
   also user-supplied.
+- **Revision Lab and engineering reports** — load another `.kicad_pcb` as a
+  baseline and inspect added/removed/changed components, nets, stackup,
+  metadata and counts using a deterministic FNV-1a structural summary
+  fingerprint. The Analyze tab is organized into six workspaces (Power
+  Analysis, Thermal, Power Integrity, Switching & EM, Signal Integrity,
+  Revision Lab) plus the existing Layers/Parts/Nets/Issues inspection.
+  The Revision Lab can export a Markdown report containing the board summary,
+  component inventory, power/operating context, revision diff and every
+  available analysis result with its assumptions/warnings.
 - **LTspice waveform workflow** — import LTspice text/CSV exports, choose the
   time-aligned voltage and current signals, inspect sample count/time window
   and RMS current, and assign the signed average V×I dissipation to a selected
@@ -171,20 +185,27 @@ decoration.
 - **Switching/EM scope** — FastHenry is invoked as an optional external binary
   for a user-entered rectangular U-loop only. Actual board tracks/zones,
   component bodies and source/component internal paths are not mapped into the
-  deck. FasterCap and openEMS are not installed or integrated, so capacitance
-  extraction, aggressor/victim coupling and full-wave EM are not available. The
+  deck. FasterCap and openEMS are not integrated, so capacitance extraction,
+  aggressor/victim coupling and full-wave EM are not available. The
   RLC step model is lumped, uses zero initial conditions, and requires a
   user-supplied capacitance; it is not a switch/device simulation. FastHenry's
   upstream repository lacks a top-level license file (Nixpkgs treats it as
   LGPL-2.0-only), so it remains an external, unbundled tool.
+- **Revision/report scope** — the revision comparison is a summary-level
+  structural diff, not a segment-by-segment geometry diff; the FNV-1a
+  fingerprint is not cryptographic. The baseline is loaded from a `.kicad_pcb`
+  for the session and is not persisted. The report is Markdown only (no
+  HTML/PDF/CSV/JSON export yet) and includes only analyses actually run in the
+  session. It is not a sign-off document.
 - **KiTherm adapter scope** — external KiTherm runs use a temporary copy,
   default KiTherm mesh/material/package settings, mapped powers/ambient/h and
   the installed solver (SPARTA or SciPy through KiTherm). Elmer selection,
   radiation/airflow/transient sweeps, cancellation of an in-flight external
   run and retained run workspaces are not implemented. The temporary mesh is
   discarded after parsing the JSON result.
-- Reports, saved projects, other higher-fidelity engines and generic solver
-  orchestration are later phases. See [ROADMAP.md](ROADMAP.md).
+- Saved projects, HTML/PDF/CSV/JSON report formats, other higher-fidelity
+  engines and generic solver orchestration are later phases. See
+  [ROADMAP.md](ROADMAP.md).
 - Windows and macOS builds are not yet verified, and CI is not configured yet.
 
 ## Quick start — Fedora
@@ -244,7 +265,7 @@ circuitscope [PROJECT] [OPTIONS]
       --convection <W/M2K>   per-surface convection coefficient (default 10)
       --grid <MM>            thermal grid cell size (default 0.5 mm)
       --solve-thermal        run the board-level steady-state thermal solver
-      --analysis <thermal|signal|power|pi|switching>
+      --analysis <thermal|signal|power|pi|switching|revision>
                              initial simulation mode
       --vin <V>              power-stage input voltage
       --vout <V>             power-stage output voltage
@@ -264,6 +285,8 @@ circuitscope [PROJECT] [OPTIONS]
       --current-a <A>        terminal current (default 1 A)
       --current-grid <MM>    current-distribution grid (default 0.5 mm)
       --solve-current        run the DC current-distribution solver
+      --baseline <PATH>      load a baseline .kicad_pcb for Revision Lab
+      --report <PATH>        write a Markdown engineering report after startup analyses
   -h, --help
   -V, --version
 ```
@@ -294,6 +317,10 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --analysis pi \
 # Open the Switching & EM workspace (FastHenry loop + RLC)
 circuitscope board.kicad_pcb --view 2d --panel analysis --analysis switching
 
+# Compare a board with a baseline and write the session report
+circuitscope board.kicad_pcb --view 2d --panel analysis --analysis revision \
+  --baseline previous_revision.kicad_pcb --report board_report.md
+
 # Four-switch operating-point estimate (also selects a schematic-only part)
 circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
   --vin 24 --vout 12 --iout 5 --fsw 100000 --power-component Q1
@@ -304,7 +331,7 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
 ```text
 cs-core      UI-independent board model, units, validation findings
 cs-kicad     S-expression reader + board/schematic/BOM import + KiCad netlist extraction
-cs-analysis  thermal, SI, DC current, RLC, connectivity/topology, operating-point and loss engines (no UI)
+cs-analysis  thermal, SI, DC current, RLC, revision, connectivity/topology, operating-point and loss engines (no UI)
 cs-engines   optional external-process adapters (KiTherm 3D thermal, FastHenry loop)
 cs-app       eframe/egui workbench, 2D canvas, wgpu 3D renderer, inspector
 ```
@@ -375,6 +402,14 @@ analytic DC value. The RLC tests cover underdamped, critically damped and
 overdamped cases; e.g. 100 nH / 1 Ω / 1 nF / 1 V gives ζ = 0.05, a 15.92 MHz
 natural frequency, 85.45 % overshoot and 1.85447 V peak.
 
+Revision Lab was exercised by loading SGP40-D-R4 as the current board and the
+deterministic fixture as the baseline: the report recorded 13 component
+additions, 2 changed components, 4 added/1 removed/1 changed nets, stackup and
+count changes, and explicit "not run" sections for analyses not executed. The
+`--report` CLI path wrote a complete Markdown report from the same session
+state. The comparison is structural/summary-level, not a geometry or electrical
+sign-off diff.
+
 The rotation and back-side placement convention was verified by checking that
 imported pad centres land near same-net track endpoints/vias across real
 boards: 74.3 %, 66.8 % and 90.3 % of the testable pad centres respectively.
@@ -407,15 +442,15 @@ CIRCUITSCOPE_FASTHENRY_TEST=1 \
   cargo test -p circuitscope-engines fasthenry::tests::optional_external_fasthenry_loop -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **120 tests**, all passing. The suite now covers
+At the 0.1.0 snapshot this is **130 tests**, all passing. The suite now covers
 analytical thermal balance, microstrip/reflection waveforms, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform
 normalization, analytic and real-board DC current distribution, a real
-FastHenry loop extraction, RLC ringing/overshoot analytics, a real headless
-KiTherm 3D thermal path and the loss-to-thermal workflow in addition to the
-foundation tests. With Rust 1.101.0,
+FastHenry loop extraction, RLC ringing/overshoot analytics, revision summary/
+diff and Markdown report generation, a real headless KiTherm 3D thermal path
+and the loss-to-thermal workflow in addition to the foundation tests. With Rust 1.101.0,
 `cargo fmt --all -- --check` and
 `cargo clippy --workspace --all-targets -- -D warnings` also pass.
 
