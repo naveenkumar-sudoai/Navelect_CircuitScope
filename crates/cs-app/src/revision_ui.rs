@@ -11,6 +11,7 @@ use circuitscope_analysis::{
 use circuitscope_core::Board;
 use eframe::egui::{self, Align, FontId, Layout, RichText, Ui};
 
+use crate::assistant_ui::AssistantState;
 use crate::theme;
 use crate::widgets::{badge, secondary_button, section_label, text_dim};
 
@@ -122,9 +123,15 @@ impl RevisionState {
 #[derive(Default)]
 pub struct RevisionOutcome {
     pub export_markdown: bool,
+    pub ask_assistant: bool,
 }
 
-pub fn show(ui: &mut Ui, board: &Board, state: &mut RevisionState) -> RevisionOutcome {
+pub fn show(
+    ui: &mut Ui,
+    board: &Board,
+    state: &mut RevisionState,
+    assistant: &mut AssistantState,
+) -> RevisionOutcome {
     let changed = state.poll();
     if changed {
         ui.ctx().request_repaint();
@@ -217,6 +224,7 @@ pub fn show(ui: &mut Ui, board: &Board, state: &mut RevisionState) -> RevisionOu
             if let Some(status) = &state.report_status {
                 ui.label(text_dim(status, 9.4));
             }
+            outcome.ask_assistant |= crate::assistant_ui::show(ui, assistant);
             ui.add_space(8.0);
         });
     outcome

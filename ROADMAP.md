@@ -300,9 +300,19 @@ Still to do:
 
 ## Phase 8 — Advanced features
 
-**Status: Planned / optional**
+**Status: Optional partial — off-by-default AI command assistant implemented; other advanced features planned**
 
-- Optional AI explanations strictly grounded in stored analysis data.
+Implemented:
+
+- Optional, user-configured external text-assistance command with the session
+  report on stdin, timeout/error handling and an advisory-only label. No
+  provider/model/credentials are bundled and AI text never feeds a solver or
+  report.
+
+Still to do:
+
+- Provider/model-specific setup and actual model validation, including
+  datasheet-grounded prompts and user-confirmed missing-parameter suggestions.
 - Plugin/extension manager and documented host API.
 - Additional component providers and databases.
 - Advanced visualisation, performance optimisation and cross-platform
@@ -328,9 +338,9 @@ remain fully functional without it.
    loss-aware signal integrity; AC/skin-effect current distribution; board-
    copper FastHenry extraction, aggressor/victim coupling and FasterCap/openEMS
    through validated adapters.
-7. Add optional, user-configured AI assistance for datasheet/missing-parameter
-   explanations only (never numerical authority); add HTML/PDF/CSV/JSON report
-   formats and cross-session revision baselines.
+7. Extend the now-integrated optional AI assistant with provider-specific setup
+   and actual model validation; add HTML/PDF/CSV/JSON report formats and
+   cross-session revision baselines.
 
 ## Cross-cutting definition of done
 

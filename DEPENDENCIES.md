@@ -49,7 +49,9 @@ solver or its file formats.
 This crate only invokes external tools; it does not link or vendor their
 libraries. KiTherm is GPL-3.0-or-later and SPARTA is AGPL-3.0 and remain
 runtime external dependencies. Poppler `pdftotext` is an optional external
-document tool for local datasheet text and is also not linked or bundled.
+document tool for local datasheet text and is also not linked or bundled. An
+optional AI command is entirely user-supplied; no AI provider SDK, model or
+network client is linked or bundled.
 
 ### `cs-app` (`circuitscope` binary/library)
 
@@ -191,6 +193,7 @@ The external simulation/document tools are optional:
 - FastHenry2 / FasterCap (parasitics)
 - openEMS and/or Palace (electromagnetic)
 - Poppler `pdftotext` (local datasheet text; reference only)
+- User-configured AI command (optional, not bundled; no model is installed)
 
 Their licenses, status and integration notes are in
 [SIMULATION_ENGINES.md](SIMULATION_ENGINES.md). None is required for 0.1.0.

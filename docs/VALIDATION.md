@@ -1,17 +1,18 @@
 # Validation Log
 
-**Snapshot:** 2026-12-25 · v0.1.0 power-analysis, current-distribution, switching-loop, revision and local-datasheet preview<br>
+**Snapshot:** 2026-12-25 · v0.1.0 power-analysis, current-distribution, switching-loop, revision, local-datasheet and optional-AI preview<br>
 **Environment:** Fedora Linux 44, Rust stable 1.101.0, `kicad-cli` 10.0.9,
 optional KiTherm v0.3.0 + Gmsh 4.15.2 + SPARTA 0.3.9 (GPU), FastHenry 3.0.1,
 Poppler `pdftotext` 26.01.0,
 Mesa llvmpipe software Vulkan
 (no hardware DRM device in the session).
 FasterCap, openEMS and Elmer are not installed.
+`ollama` is installed but no local model/server was available.
 
 This log records what was actually verified for import, geometry, rendering,
 interaction and the current first-order analysis/power slices. The thermal,
-signal-integrity, DC-current, FastHenry/RLC, revision/report, local-datasheet
-and power-loss checks below validate narrow models against
+signal-integrity, DC-current, FastHenry/RLC, revision/report, local-datasheet,
+optional-AI and power-loss checks below validate narrow models against
 analytical cases, encoded examples and fixture/UI wiring; they are **not**
 sign-off, measurement validation or full-physics solver validation.
 
@@ -23,7 +24,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **137 tests passed, 0 failed**.
+Result at the snapshot: **143 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -53,11 +54,12 @@ Coverage by area:
   selection/request construction, background current solve and loss-to-thermal
   wiring, RLC workspace response tests and an opt-in background FastHenry
   run, report rendering/write, Revision Lab baseline import/diff and
-  datasheet extraction state (38 tests).
+  datasheet extraction plus optional-AI review state (41 tests).
 - `cs-engines`: KiTherm duplicate-power/convention-boundary checks and opt-in
   real KiTherm run; FastHenry deck construction, `Zc.mat` parsing, invalid
   dimensions, the opt-in real U-loop run, and pdftotext probe/missing-file/
-  extraction/truncation cases (11 tests).
+  extraction/truncation cases plus AI-command stdin/timeout/failure cases
+  (14 tests).
 - binary/CLI: display, thermal, signal-integrity, power, waveform and Power
   Integrity/switching/revision option parsing, baseline/report/datasheet options, power
   operating conditions, current conditions and invalid-value rejection
@@ -68,7 +70,7 @@ unset; the optional reference power-project test similarly uses
 `CIRCUITSCOPE_REFERENCE_POWER_BOARD`, the KiTherm test uses
 `CIRCUITSCOPE_KITHERM_TEST_BOARD`, the current-distribution test uses
 `CIRCUITSCOPE_CURRENT_TEST_BOARD`, and the FastHenry loop test uses
-`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 137 count.
+`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 143 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -269,6 +271,19 @@ The automated analysis checks are:
   characters in 0.04 s; the report recorded the path, tool/version, counts and
   reference-only scope. The PDF text is not consumed by any solver.
 
+### Optional AI assistant
+
+- The command adapter test uses `cat` as a local provider: the prompt is passed
+  on stdin and its stdout returns as the response. Empty-command, nonzero-exit
+  and timeout cases are tested; no shell is used.
+- The app-state test feeds a short report through `cat` and verifies that the
+  report/request framing arrives, the output is held in advisory state, and no
+  analysis input changes. The Revision Lab screenshot shows the off-by-default
+  provider field and the advisory/no-network note.
+- `ollama` is installed but no local model/server was available. No actual
+  model response was validated, and CircuitScope makes no network request for
+  AI assistance itself.
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -369,6 +384,9 @@ Checked states:
   Extraction, background/blocking state, search limits and report metadata are
   covered by state tests and the generated report rather than a visible
   screenshot of the reader text.
+- Revision Lab optional AI assistant section: off by default, empty provider
+  command field, advisory/no-network note; the command/review were not run in
+  the screenshot because no local model was available.
 
 State/CLI checks (these use the same document operations as the UI controls):
 
@@ -451,6 +469,9 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
 - the Datasheet reader file dialog and search field; extraction was exercised
   by the fixture/state tests and the real-PDF CLI report path, not pointer
   typing or scrolling to the reader section;
+- the AI provider command field, review request, Run AI review and Clear
+  buttons; command plumbing was exercised by state/engine tests rather than
+  pointer clicks, and no model was available;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);
@@ -520,6 +541,10 @@ some show external user projects. Do not publish those without permission.
 - OCR of scanned datasheet PDFs, online/provider datasheet retrieval,
   persistent datasheet caches, automatic rating/parameter extraction and
   datasheet-grounded operating-point or thermal models.
+- Actual AI model responses, model/provider quality, provider-specific API
+  authentication, prompt-injection resistance and long-running provider
+  cancellation; only command plumbing, timeout and error behavior were
+  validated.
 - Diode-rectified/topology variants beyond the supported four-switch and
   synchronous buck/boost recognition (diode-rectified, transformer-isolated,
   parallel-device, multi-stage/ambiguous networks).

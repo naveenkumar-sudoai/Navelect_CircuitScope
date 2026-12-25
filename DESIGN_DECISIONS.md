@@ -521,6 +521,32 @@ part-selection or rating engine, and scanned/layout-heavy PDFs may extract
 poorly. Provider adapters, OCR, caching and datasheet-grounded operating-point
 models remain future work.
 
+## ADR-0023 — Optional AI is an external advisory command with no numerical authority
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** AI may help explain reports or suggest what to verify, but it must
+never invent component ratings, solver results or physical values. Bundling a
+provider would add network/credential/model dependencies and age quickly. The
+platform is Linux-first and can run user-installed local-model CLIs.
+
+**Decision:** Add an off-by-default `cs-engines::ai` adapter that runs a
+user-supplied command with the prompt on stdin and captures stdout/stderr,
+with a timeout and bounded output. In Revision Lab, the user can request a
+review of the current Markdown report; the request includes explicit advisory
+instructions and the report as untrusted context. Output is displayed under a
+clear non-authoritative label, is excluded from the engineering report and is
+never written into any analysis input, solver result or report generator. No
+provider, model, API key or network client is bundled, and commands are split
+on whitespace without a shell.
+
+**Consequences:** The product remains fully functional offline and without
+AI. Users must configure their own command and are responsible for its
+permissions and any network access it performs. Actual model quality,
+prompt-injection resistance and provider-specific setup are not validated by
+this change.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose

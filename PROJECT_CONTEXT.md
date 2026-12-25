@@ -21,7 +21,9 @@ Publisher: **Navelect**. Tagline: **Design. Analyze. Visualize. Understand.**
 
 The product is intentionally UI-first but **not** results-first: a beautiful
 overlay must never imply more physical fidelity than the underlying model has.
-AI is an optional future feature, never a dependency for core engineering
+AI assistance is optional and off by default: a user-configured external
+command may receive the session report, but no model/provider/credentials are
+bundled and output is advisory only, never a dependency for core engineering
 function.
 
 ## 2. Current status (read this before assuming anything exists)
@@ -114,6 +116,15 @@ Implemented and verified in 0.1.0:
     blocking `--datasheet` startup and searchable reference text;
   - report includes a Datasheet reference section; text is never used by a
     solver, and OCR/provider lookup/cache/automatic ratings remain absent.
+- Optional AI assistant slice:
+  - `cs-engines::ai` runs a user-configured command with prompt on stdin,
+    timeout and bounded stdout/stderr capture; no shell, provider, model,
+    credentials or network client is bundled;
+  - Revision Lab UI sends the session report + review request on demand and
+    labels output advisory; it is excluded from reports and never read by a
+    solver;
+  - no actual local model was available for validation; plumbing is tested
+    with `cat`, empty command, nonzero exit and timeout.
 - Native file dialogs, background import jobs, screenshot QA mode.
 - Unit and integration tests including deterministic fixtures and optional
   external-board connectivity regression tests.
@@ -147,7 +158,8 @@ Implemented and verified in 0.1.0:
 - Project-file saving/reopening, durable recent-file management and
   cross-session revision baselines; Revision Lab compares a loaded baseline
   structurally within the session.
-- Plugin system, AI integration, Windows/macOS verification and installers.
+- Plugin system, provider-specific AI setup/model validation, Windows/macOS
+  verification and installers.
 
 The reference four-switch buck-boost project in the surrounding workspace has
 an **empty placeholder `.kicad_pcb`**, but its four `.kicad_sch` files are
@@ -205,7 +217,8 @@ KiCad files ──► cs-kicad (project resolver + board/schematic/BOM + optiona
                                            └── connectivity/topology + losses
                                       cs-engines ──► optional KiTherm 3D thermal,
                                                       FastHenry U-loop,
-                                                      pdftotext datasheet text
+                                                      pdftotext datasheet text,
+                                                      optional AI command
 ```
 
 Crates:
@@ -253,7 +266,7 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 │   ├── cs-core/          domain model + geometry + validation
 │   ├── cs-kicad/         S-expression parser + board/schematic/BOM/netlist import
 │   ├── cs-analysis/      thermal/SI/current/RLC/revision, topology/operating point and loss engines
-│   ├── cs-engines/       optional external-process adapters (KiTherm 3D, FastHenry loop, pdftotext)
+│   ├── cs-engines/       optional external-process adapters (KiTherm 3D, FastHenry loop, pdftotext, AI command)
 │   └── cs-app/
 │       ├── src/          app, chrome, views, renderers, inspector, sidebar
 │       └── assets/       icon + OFL fonts
@@ -351,9 +364,11 @@ hardware performance has not been benchmarked.
 Verification tooling (`rustfmt` 1.12.0 and Clippy 0.1.101) is installed in an
 isolated rustup toolchain because it was not present in the system Rust
 installation. `cargo fmt --check`, Clippy with `-D warnings`, and the
-137-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
+143-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
 at `~/.local/bin/fasthenry`; Poppler `pdftotext` 26.01.0 is installed for
-local datasheet text. FasterCap, openEMS and Elmer are absent.
+local datasheet text. `ollama` is installed but has no local model/server, so
+no actual AI model response was validated. FasterCap, openEMS and Elmer are
+absent.
 
 `rfd`'s Linux backend uses the XDG desktop portal. On minimal systems without a
 portal, file dialogs can fail; drag-and-drop and the explicit path argument
@@ -402,6 +417,11 @@ verification.
   provider/network lookup, persistent caching and automatic rating/parameter
   extraction are absent. Extracted text is reference material and never feeds
   a solver.
+- Optional AI review runs a user-configured external command with the session
+  report; no provider/model/credentials are bundled. Output is advisory,
+  excluded from reports and never read by a solver. No actual model was
+  validated in this environment, and prompt-injection/provider correctness is
+  not guaranteed.
 - No CI workflow or signed installers yet.
 - Application license is undecided (`UNLICENSED` in Cargo metadata). Font
   licenses and third-party crate licenses are documented; external full-physics
@@ -444,9 +464,10 @@ verification.
    Elmer/sweep selection and validation cases; then board-copper FastHenry
    extraction, aggressor/victim coupling, inner-layer stripline, loss-aware
    signal integrity and AC/skin-effect current.
-4. After that, FasterCap/openEMS adapters, optional AI assistance, additional
-   report formats (HTML/PDF/CSV/JSON), cross-session revision persistence and
-   polish of the six workspaces (3D overlay/cancellation/remaining gaps).
+4. After that, FasterCap/openEMS adapters, provider-specific AI setup and
+   datasheet-grounded prompts, additional report formats
+   (HTML/PDF/CSV/JSON), cross-session revision persistence and polish of the
+   six workspaces (3D overlay/cancellation/remaining gaps).
 
 ## 11. Key reference links
 

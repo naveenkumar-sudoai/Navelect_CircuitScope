@@ -924,6 +924,7 @@ fn limitations_section(out: &mut String, board: &Board, analysis: &AnalysisState
         "Component losses are first-order models requiring user/imported data; operating profiles and analyses are session-only.",
         "Datasheet text is local PDF reference extraction via optional pdftotext; OCR, provider lookup and automatic rating extraction are not implemented.",
         "The report compares a structural summary, not a segment-by-segment geometry diff; the FNV-1a fingerprint is not cryptographic.",
+        "Optional AI review text is advisory only, is excluded from this report and is never consumed by a solver.",
     ] {
         let _ = writeln!(out, "- {limitation}");
     }
@@ -1072,5 +1073,14 @@ mod tests {
         assert!(report.contains("## Datasheet reference"));
         assert!(report.contains("Extracted via pdftotext"));
         assert!(report.contains("datasheet_sample.pdf"));
+    }
+
+    #[test]
+    fn excludes_assistant_text_from_the_engineering_report() {
+        let project = fixture_project();
+        let mut analysis = AnalysisState::new(&project);
+        analysis.assistant.output = Some("AI_ONLY_SENTINEL_NOT_A_RESULT".to_owned());
+        let report = render_markdown(&project.board, &analysis);
+        assert!(!report.contains("AI_ONLY_SENTINEL_NOT_A_RESULT"));
     }
 }

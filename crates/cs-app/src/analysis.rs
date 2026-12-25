@@ -14,6 +14,7 @@ use circuitscope_engines::{
 };
 use eframe::egui::{self, Align, Button, Color32, FontId, Layout, RichText, Stroke, Ui, vec2};
 
+use crate::assistant_ui::AssistantState;
 use crate::datasheet_ui::DatasheetState;
 use crate::document::Document;
 use crate::pi_ui::PowerIntegrityState;
@@ -48,6 +49,7 @@ pub struct AnalysisState {
     pub pi: PowerIntegrityState,
     pub switching: SwitchingState,
     pub revision: RevisionState,
+    pub assistant: AssistantState,
     pub kitherm_environment: Option<KithermEnvironment>,
     pub kitherm_environment_error: Option<String>,
     pub kitherm_result: Option<KithermResult>,
@@ -71,6 +73,7 @@ impl AnalysisState {
             pi: PowerIntegrityState::default(),
             switching: SwitchingState::default(),
             revision: RevisionState::default(),
+            assistant: AssistantState::default(),
             kitherm_environment: None,
             kitherm_environment_error: None,
             kitherm_result: None,
@@ -176,6 +179,7 @@ struct PanelOutcome {
     analyze_signal: bool,
     apply_power_thermal: bool,
     export_markdown: bool,
+    ask_assistant: bool,
     dirty_scene: bool,
 }
 
@@ -221,6 +225,10 @@ pub fn show(ui: &mut Ui, document: &mut Document, query: &mut String) {
                     Some(format!("Report export failed: {error}"));
             }
         }
+    }
+    if outcome.ask_assistant {
+        let report = crate::report::render_markdown(&document.project.board, &document.analysis);
+        document.analysis.assistant.start_review(&report);
     }
 }
 
@@ -372,8 +380,14 @@ fn analysis_panel(
             crate::switching_ui::show(ui, &mut analysis.switching);
         }
         AnalysisMode::RevisionLab => {
-            let revision = crate::revision_ui::show(ui, board, &mut analysis.revision);
+            let revision = crate::revision_ui::show(
+                ui,
+                board,
+                &mut analysis.revision,
+                &mut analysis.assistant,
+            );
             outcome.export_markdown |= revision.export_markdown;
+            outcome.ask_assistant |= revision.ask_assistant;
         }
     }
     outcome

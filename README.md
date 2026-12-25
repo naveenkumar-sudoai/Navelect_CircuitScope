@@ -32,6 +32,10 @@ decoration.
 > A component-scoped Datasheet reader extracts selectable text from a local
 > PDF with optional Poppler `pdftotext`; OCR, online provider lookup and
 > automatic rating extraction are not implemented.
+> An optional AI assistant in Revision Lab sends the session report and a
+> review request to a user-configured external command. Output is advisory
+> text only, is excluded from the engineering report and is never read by a
+> solver; no provider or model is bundled.
 > An optional KiTherm adapter can
 > run a real 3D Gmsh/SPARTA-or-SciPy board/package thermal case. It is not a
 > full circuit simulator, complete datasheet/provider extraction system, CFD/EM suite
@@ -86,6 +90,12 @@ decoration.
   by a solver. Scanned/image-only PDFs return an explicit no-text warning; OCR,
   provider downloads, a persistent datasheet cache and automatic rating
   extraction are not implemented.
+- **Optional AI assistant** — Revision Lab can run a user-configured command
+  (for example a local model CLI) with the current session report and review
+  request on stdin. The run has a timeout, captures stderr/exit failures, and
+  labels the returned text as advisory. CircuitScope itself makes no network
+  request; no provider or credentials are bundled, and AI output is not
+  included in the report or consumed by any numerical model.
 - **Connectivity-backed power stages and operating point** — now recognizes
   four-switch buck-boost and synchronous buck/boost stages with their
   high/low-side switches, switch nodes, inductors and input/output rails.
@@ -146,6 +156,13 @@ decoration.
   `pdftotext`; no OCR, provider/network lookup, persistent cache or automatic
   rating/parameter extraction. Extracted text is reference material and never
   feeds a numerical solver.
+- **AI assistant scope** — optional and off by default. The user supplies a
+  command; no provider, model, API key or network client is bundled, and the
+  command runs with the user's permissions/environment. Output is advisory,
+  excluded from reports and never written into analysis inputs or results. No
+  actual model was run in the current validation environment (no local model
+  installed); adapter plumbing was tested with `cat` and timeout/failure
+  cases. Commands are split on whitespace without a shell.
 - **Power-topology scope** — connectivity recognition currently covers
   complementary MOSFET/IGBT four-switch buck-boost and synchronous buck/boost
   stages. Diode-rectified, transformer-isolated, parallel-device and
@@ -258,6 +275,11 @@ Local PDF datasheet reading uses Poppler's `pdftotext` on `PATH` (override with
 `CIRCUITSCOPE_PDFTOTEXT`). If it is absent, the datasheet reader reports the
 missing tool; all other workflows continue to work.
 
+The optional AI assistant runs a command supplied by the user. No provider or
+model is bundled. `ollama` is installed in the validation environment, but no
+model/server was available, so only command-plumbing behavior was validated;
+the application itself makes no network request for assistance.
+
 A GPU-capable Vulkan driver is recommended. On a machine without hardware
 Vulkan, Mesa's software rasterizer (`llvmpipe`) is sufficient to run but slow.
 Minimal desktop sessions may need an XDG desktop portal for the native
@@ -356,7 +378,7 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
 cs-core      UI-independent board model, units, validation findings
 cs-kicad     S-expression reader + board/schematic/BOM import + KiCad netlist extraction
 cs-analysis  thermal, SI, DC current, RLC, revision, connectivity/topology, operating-point and loss engines (no UI)
-cs-engines   optional external-process adapters (KiTherm 3D thermal, FastHenry loop, pdftotext datasheet)
+cs-engines   optional external-process adapters (KiTherm 3D thermal, FastHenry loop, pdftotext datasheet, AI command)
 cs-app       eframe/egui workbench, 2D canvas, wgpu 3D renderer, inspector
 ```
 
@@ -441,6 +463,14 @@ background/blocking state tests use a small fixture PDF and skip cleanly when
 `pdftotext` is absent. OCR, network/provider retrieval and automatic rating
 extraction are not implemented.
 
+The optional AI command adapter was validated with `cat` as the provider:
+the prompt arrived on stdin, stdout became the displayed response, and empty
+command, nonzero exit and timeout cases were exercised. `ollama` is installed
+but has no local model and no server was started, so no real model response
+was validated. The assistant section is visible in the Revision Lab
+screenshot; no provider is bundled and no network request is made by
+CircuitScope itself.
+
 The rotation and back-side placement convention was verified by checking that
 imported pad centres land near same-net track endpoints/vias across real
 boards: 74.3 %, 66.8 % and 90.3 % of the testable pad centres respectively.
@@ -473,14 +503,15 @@ CIRCUITSCOPE_FASTHENRY_TEST=1 \
   cargo test -p circuitscope-engines fasthenry::tests::optional_external_fasthenry_loop -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **137 tests**, all passing. The suite now covers
+At the 0.1.0 snapshot this is **143 tests**, all passing. The suite now covers
 analytical thermal balance, microstrip/reflection waveforms, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform
 normalization, analytic and real-board DC current distribution, a real
 FastHenry loop extraction, RLC ringing/overshoot analytics, revision summary/
-diff and Markdown report generation, local PDF datasheet extraction, a real
+diff and Markdown report generation, local PDF datasheet extraction, optional
+AI-command stdin/stdout/timeout handling, a real
 headless KiTherm 3D thermal path
 and the loss-to-thermal workflow in addition to the foundation tests. With Rust 1.101.0,
 `cargo fmt --all -- --check` and

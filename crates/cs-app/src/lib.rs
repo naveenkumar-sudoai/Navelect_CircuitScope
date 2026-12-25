@@ -6,6 +6,7 @@
 
 pub mod analysis;
 pub mod app;
+pub mod assistant_ui;
 pub mod chrome;
 pub mod datasheet_ui;
 pub mod document;

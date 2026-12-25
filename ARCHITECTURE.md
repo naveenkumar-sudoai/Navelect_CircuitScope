@@ -14,7 +14,9 @@
 > Power Analysis, Thermal, Power Integrity, Switching & EM, Signal Integrity
 > and Revision Lab; Revision Lab can export a Markdown session report. A
 > component-scoped local PDF datasheet reader uses optional Poppler
-> `pdftotext` for reference text only. Last reviewed 2026-12-25.
+> `pdftotext` for reference text only. An optional, off-by-default AI assistant
+> runs a user-configured external command on the session report; its output is
+> advisory only and never read by a solver. Last reviewed 2026-12-25.
 
 ## 1. System overview
 
@@ -45,7 +47,7 @@ tested without starting a window.
                                  │
                                  ├──────────────► cs-engines
                                  │               optional external-process adapters
-                                 │               (KiTherm 3D thermal, FastHenry loop)
+                                 │               (KiTherm 3D, FastHenry loop, pdftotext, AI command)
                                  │
                                  ▼
   ┌────────────────────────── cs-app ─────────────────────────────┐
@@ -255,6 +257,10 @@ physics of their own:
   user-selected local PDF with version, counts and truncation warnings. No
   OCR, provider lookup or automatic rating extraction; returned text is
   reference material and is not read by any computational engine.
+- `ai` — runs a user-configured external text-assistance command (split on
+  whitespace, no shell) with a prompt on stdin and bounded capture/timeout.
+  No provider, model, credentials or network client is bundled; output is
+  advisory text and is never read by an analysis engine.
 
 External binaries and their licenses are not bundled. Missing tools, solver
 setup problems and process failures become explicit errors; the adapter never
@@ -269,11 +275,12 @@ Application modules:
 |---|---|
 | `app.rs` | eframe application, load/dialog jobs, top/status chrome, keyboard shortcuts, screenshot mode, selection spec resolution |
 | `document.rs` | Open project workspace state: layer visibility, selection, net highlight, measurement, cameras, cached render data, current GPU scene |
-| `analysis.rs` | Six-workspace Analyze navigation, thermal readiness and solve dispatch, overlay gating, KiTherm/FastHenry background state, power/current/switching/revision/datasheet state ownership and report-export dispatch |
+| `analysis.rs` | Six-workspace Analyze navigation, thermal readiness and solve dispatch, overlay gating, KiTherm/FastHenry background state, power/current/switching/revision/datasheet/assistant state ownership and report-export/AI-review dispatch |
 | `pi_ui.rs` | Power Integrity workspace: net/pad selection, current/grid/material controls, background DC solve, stale-result handling, result/terminal/layer tables and overlay-layer controls |
 | `switching_ui.rs` | Switching & EM workspace: FastHenry U-loop controls/readiness/background solve, RLC overshoot inputs/results and explicit coupling/EM gaps |
 | `revision_ui.rs` | Revision Lab: current summary, baseline `.kicad_pcb` import (background UI/blocking CLI), structural diff views and Markdown report request |
 | `datasheet_ui.rs` | Component-scoped local PDF datasheet reader: background/blocking pdftotext extraction, searchable reference text and explicit extraction/tool provenance |
+| `assistant_ui.rs` | Off-by-default optional AI command controls, report-context review dispatch, timeout/error display and advisory output labeling |
 | `report.rs` | Markdown engineering report renderer and explicit-path export for the current session |
 | `signal_ui.rs` | Selected-net signal state, microstrip extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
 | `power_ui.rs` | Power project-summary/netlist counts, connectivity-backed topology evidence, component/provenance/pin-net inspection, operating profiles/operating-point estimate, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
@@ -311,7 +318,7 @@ Application modules:
   Power Integrity net/terminals/settings/background receiver/result, KiTherm
   environment/background receiver/result, Switching & EM FastHenry/RLC state,
   Revision Lab current/baseline/diff and report status, and datasheet
-  extraction state),
+  extraction state plus optional AI command/output state),
 - a cached `Arc<GpuScene>` and a dirty flag.
 
 `Document::ensure_scene` rebuilds the CPU scene when 3D layer visibility, net
@@ -441,6 +448,8 @@ and permits future result volumes/meshes to reuse the same path.
 - Datasheet extraction runs on a background thread from the UI and
   synchronously for `--datasheet` startup so a startup report can include the
   source/version/counts.
+- AI review runs on a background thread with a 180 s timeout; the report
+  context is generated on the UI thread when the user requests a review.
 
 There is no async runtime or network client in the core path.
 
@@ -530,7 +539,7 @@ exist today: `cs-core`, `cs-kicad`, `cs-analysis` and `cs-app`.
 | Revision comparison | `cs-analysis::revision` + `cs-app::revision_ui` | partial (session baseline structural summary diff; no segment geometry, baseline persistence or electrical result diff) |
 | Report generation | `cs-app::report` (Markdown) | partial (session Markdown report; no HTML/PDF/CSV/JSON, templates or saved runs) |
 | Local project DB | `cs-store` planned | Phase 2/3 |
-| Optional AI | `cs-ai` optional planned | Phase 8 |
+| Optional AI assistance | `cs-engines::ai` + `cs-app::assistant_ui` | partial (off-by-default external command, report-grounded review, advisory-only; no bundled model/provider, actual model validation or datasheet-grounded prompts) |
 | Plugin/extension manager | `cs-plugins`/host API planned | Phase 8 |
 
 The current slice uses direct typed APIs (`ThermalSettings`/`ThermalResult`,
@@ -614,6 +623,12 @@ Adapters must not claim a result is valid beyond its model. See
     scanned PDFs (not implemented) and is never consumed by a solver. Provider
     lookup, persistent caching and automatic parameter/rating extraction are
     absent.
+15. **Optional AI text is advisory and non-deterministic.** The user supplies
+    and runs the command with their own permissions/environment; CircuitScope
+    bundles no model or credentials and makes no network request itself. AI
+    output is excluded from reports and never feeds a solver. Prompt-injection
+    resistance, provider quality and model correctness are not guaranteed or
+    validated.
 
 ## 10. Related documents
 

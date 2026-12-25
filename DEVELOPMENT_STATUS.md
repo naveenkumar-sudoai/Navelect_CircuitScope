@@ -31,6 +31,9 @@ workspaces while keeping Layers/Parts/Nets/Issues inspection.
 The Power workspace includes a component-scoped Datasheet reader that extracts
 selectable text from a local PDF through optional Poppler `pdftotext`; this is
 reference material and never feeds a solver.
+Revision Lab also offers an optional, off-by-default AI assistant that sends
+the session report and a review request to a user-configured external command;
+its output is advisory only, excluded from reports and never read by a solver.
 These are deliberately narrow models with explicit limits; online/provider
 datasheet content, general CFD/radiation/airflow/transient thermal, EM and
 parasitic analysis are not implemented.
@@ -430,6 +433,30 @@ The Phase 1 foundation is usable. It is not a completed product.
   provider lookup, persistent cache, OCR and automatic rating/parameter
   extraction are not implemented.
 
+### Optional AI assistant
+
+- `cs-engines::ai`:
+  - runs a user-supplied command (split on whitespace, no shell) with a prompt
+    on stdin and captures stdout/stderr;
+  - 180-second UI review timeout (adapter takes a timeout parameter), nonzero
+    exit and spawn/write/read failures are explicit errors;
+  - output is capped at 200,000 bytes of stdout / 64,000 bytes of stderr while
+    continuing to drain; stderr tail and truncation warnings are returned.
+- Revision Lab assistant:
+  - off by default, no provider/model/network client/credentials bundled;
+    the user configures a command such as `ollama run llama3.2`;
+  - sends the current Markdown report (up to 120,000 chars for transport) and
+    the user's review request with an explicit advisory/no-invention
+    instruction;
+  - displays AI text under a "non-authoritative" label, with command, elapsed
+    time, context size, warnings and a display limit of 40,000 chars;
+  - output is never exposed to losses, thermal, current, SI, switching,
+    revision/report generation or any solver input. The report states that AI
+    text is excluded.
+- No actual model was available in the validation environment. `ollama` is
+  installed but had no local model/server; adapter tests use `cat`, empty
+  command, nonzero exit and timeout.
+
 ### Platform/operations
 
 - Background import thread (UI is not blocked by parsing).
@@ -442,7 +469,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 137 tests
+cargo test --workspace --locked      # 143 tests
 ```
 
 Current count after the last additions:
@@ -455,15 +482,15 @@ Current count after the last additions:
   inventory, 3 power-stage recognition, 6 operating-point, 6 operating/loss,
   6 LTspice-waveform, 6 current-distribution, 3 RLC switching-ringing and 4
   revision summary/diff).
-- `cs-engines`: 11 tests (2 KiTherm adapter unit tests, 1 opt-in KiTherm run,
-  3 FastHenry adapter/deck/parser tests, 1 opt-in FastHenry loop run and 4
-  pdftotext datasheet adapter cases).
-- `cs-app` library tests: 38 (including current-startup mapping, PI selection/
+- `cs-engines`: 14 tests (2 KiTherm adapter unit tests, 1 opt-in KiTherm run,
+  3 FastHenry adapter/deck/parser tests, 1 opt-in FastHenry loop run, 4
+  pdftotext datasheet adapter cases and 3 AI-command adapter cases).
+- `cs-app` library tests: 41 (including current-startup mapping, PI selection/
   request mapping, background current solve, RLC workspace responses, an
   opt-in background FastHenry run, report render/write, Revision Lab baseline
-  import and diff, and datasheet extraction state).
+  import and diff, datasheet extraction state and optional-AI review state).
 - Binary/CLI tests: 11.
-- **Total: 137**. Optional external-board, external-power-board,
+- **Total: 143**. Optional external-board, external-power-board,
   external-KiTherm, external-current-board and FastHenry loop tests are
   included; they return early unless the matching environment variable is set.
 
@@ -523,6 +550,9 @@ Tests cover:
 - Datasheet adapter: version probe, missing-file rejection, selectable-text
   extraction and character-boundary truncation; app state covers background
   and blocking extraction and report rendering of a loaded reference.
+- AI adapter: empty command, prompt-on-stdin/stdout round-trip, nonzero exit
+  and timeout; app state covers review-context construction, command failure
+  and output presence without analysis mutation.
 
 External-board smoke/regression checks (`CIRCUITSCOPE_REFERENCE_PCB`) were run
 against:
@@ -613,6 +643,11 @@ Real-board checks run through the application at this snapshot:
   selectable characters in 0.04 s for the selected U1, and the generated
   report recorded the source path, version, counts and reference-only scope.
   The PDF is read as reference text; no solver consumes it.
+- **Optional AI plumbing:** a `cat` provider received the report/request on
+  stdin and its stdout appeared as the advisory response; empty command,
+  nonzero exit and timeout cases failed explicitly. `ollama` had no local
+  model/server, so no actual model output was validated; the app makes no
+  network request itself.
 
 Additional verification in the handoff environment:
 
@@ -622,7 +657,7 @@ Additional verification in the handoff environment:
   topology/operating-point, the optional KiTherm adapter, the DC
   current-distribution/Power Integrity slices and the FastHenry/RLC
   Switching & EM workspace plus Revision Lab/report export completed and was
-  installed to `~/.local`. `cargo test --workspace --locked` passed all 137
+  installed to `~/.local`. `cargo test --workspace --locked` passed all 143
   tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
@@ -641,7 +676,8 @@ Additional verification in the handoff environment:
   fixture baseline, all with exit code 0. The installed binary also wrote an
   end-to-end `--baseline ... --report ...` Markdown report and, with
   `--datasheet`, extracted the real SGP40 PDF for U1 and recorded its
-  path/tool/counts in a report.
+  path/tool/counts in a report. The installed Revision Lab screenshot shows
+  the optional AI assistant section off by default; no AI command was run.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -691,6 +727,9 @@ captured for:
 - six-workspace Analyze navigation (Power Analysis, Thermal, Power Integrity,
   Switching & EM, Signal Integrity, Revision Lab) and Revision Lab showing a
   loaded baseline, current summary and a real component/net/stackup diff;
+- Revision Lab optional AI assistant section (off by default, empty provider
+  command, advisory/no-network note); the command/review were not run in the
+  screenshot because no local model was available;
 - 4-layer `sneaky_assistant` board: 2D and 3D exploded stack;
 - valid empty board;
 - bad path error state.
@@ -826,6 +865,14 @@ compositing were exercised; performance on real GPUs is not benchmarked.
     network/provider retrieval, persistent caching and automatic rating or
     parameter extraction are not implemented. Extracted text can be incomplete
     or layout-distorted and is never consumed by a solver.
+27. The optional AI assistant requires a user-configured external command; no
+    model/provider/credentials or network client is bundled. The command runs
+    with the user's permissions/environment, receives the session report and
+    request on stdin, and its output is advisory only. There is no actual
+    model validation here, no cancellation beyond the 180 s timeout, no
+    provider-specific endpoint/key management and no guarantee that a
+    third-party command follows the prompt rules. AI text is excluded from
+    reports and never consumed by a solver.
 
 ## Immediate next steps
 
@@ -845,11 +892,12 @@ compositing were exercised; performance on real GPUs is not benchmarked.
    distribution, inner-layer stripline, loss-aware signal integrity, then
    board-copper FastHenry extraction, aggressor/victim coupling, FasterCap and
    openEMS adapters.
-7. Add optional, user-configured AI assistance for datasheet/missing-parameter
-   explanations and prompt generation only; no AI output may determine
-   numerical physics. Continue datasheet retrieval and validate all AI/user
-   suggestions with visible provenance and confirmation. Polish the six
-   workspaces and address remaining 3D-overlay/cancellation UX gaps.
+7. Extend the now-integrated optional AI assistant with datasheet-grounded
+   prompts, user-confirmed missing-parameter suggestions and provider setup
+   only under the no-numerical-authority rule. Continue online datasheet
+   retrieval and validate all AI/user suggestions with visible provenance and
+   confirmation. Polish the six workspaces and address remaining
+   3D-overlay/cancellation UX gaps.
 
 See [ROADMAP.md](ROADMAP.md) for phase detail and [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)
 for the handoff brief.

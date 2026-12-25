@@ -386,7 +386,18 @@ first-order estimate, not a full-wave extraction. See
 The remaining capabilities described above (external solvers, AC/field-level
 current-density, parasitics and EM) are still design targets.
 
-## 10. References
+## 10. Optional AI assistance
+
+AI is not a simulation engine and is not on any numerical path. The
+off-by-default Revision Lab assistant runs a user-supplied command with the
+session report and a review request on stdin, captures text from stdout, and
+labels it advisory. No provider, model, API key or network client is bundled,
+and output is excluded from the engineering report and never read by a solver.
+The adapter has a timeout and explicit spawn/write/exit errors. `ollama` is
+installed in the validation environment but has no local model/server, so no
+actual model response was tested; the command plumbing was checked with `cat`.
+
+## 11. References
 
 - KiTherm: <https://github.com/samerps/KiTherm>
 - KiThermal: <https://github.com/Fanefo/kicad-thermal>

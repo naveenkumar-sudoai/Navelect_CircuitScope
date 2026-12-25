@@ -133,6 +133,10 @@ cargo run --release -- board.kicad_pcb --view 3d --scene stack \
 - Datasheet extraction remains reference-only. Do not feed extracted text into
   a solver without an explicit, provenance-tracked user-confirmation flow;
   preserve missing-tool, OCR, truncation and search-limit behavior in tests.
+- AI assistance must stay optional, off by default and advisory. Never let
+  model output set analysis inputs, solver outputs or report content, never
+  bundle a provider/model/credential, and test timeout, failure and bounded
+  output behavior.
 - Add small synthetic BOM/workbook/waveform fixtures for parser behavior.
   Provider/datasheet network work must be optional and provenance-preserving.
 - Keep the Power Analysis UI limitations text in sync with the implemented
