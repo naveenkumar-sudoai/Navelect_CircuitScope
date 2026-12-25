@@ -253,12 +253,15 @@ pub fn show(ui: &mut Ui, rect: EguiRect, document: &mut Document, gpu_available:
         response.dragged_by(PointerButton::Secondary),
         response.dragged_by(PointerButton::Middle),
     );
+    let mut dragging = false;
     if primary_drag || secondary_drag || middle_drag {
+        dragging = true;
         let delta = response.drag_delta();
         let shift = ui.input(|input| input.modifiers.shift);
-        if secondary_drag || middle_drag || (primary_drag && shift) {
+        if shift {
             view3d.goal.target += view3d.camera.pan(delta, rect);
-        } else if primary_drag {
+            view3d.preset = None;
+        } else {
             view3d.goal.yaw -= delta.x * 0.010;
             view3d.goal.pitch = (view3d.goal.pitch - delta.y * 0.010).clamp(-1.48, 1.48);
             view3d.preset = None;
@@ -282,7 +285,14 @@ pub fn show(ui: &mut Ui, rect: EguiRect, document: &mut Document, gpu_available:
     }
 
     let dt = ui.input(|input| input.stable_dt);
-    let mut needs_repaint = view3d.settle(dt);
+    let mut needs_repaint = if dragging {
+        // CAD-style direct manipulation: the camera follows the pointer without
+        // a smoothing tail. Preset changes still use the eased settle path.
+        view3d.camera = view3d.goal;
+        false
+    } else {
+        view3d.settle(dt)
+    };
     if view3d.last_mode != Some(*scene_mode) || view3d.fit_pending {
         needs_repaint = true;
     }
@@ -968,9 +978,11 @@ fn draw_help(
     frame: &SceneFrame,
 ) {
     let help = match mode {
-        SceneMode::Board => "Drag to orbit  ·  Shift-drag to pan  ·  Scroll to zoom",
+        SceneMode::Board => {
+            "Drag / middle-drag / right-drag to orbit  ·  Shift-drag to pan  ·  Scroll to zoom  ·  Double-click to fit"
+        }
         SceneMode::Stack => {
-            "Copper layers separated for inspection  ·  Drag to orbit  ·  Scroll to zoom"
+            "Copper layers separated  ·  Drag/middle/right-drag to orbit  ·  Shift-drag to pan  ·  Scroll to zoom"
         }
     };
     let _ = (board, frame);

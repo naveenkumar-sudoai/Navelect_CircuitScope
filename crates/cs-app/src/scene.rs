@@ -518,9 +518,9 @@ impl MeshBuilder {
         let top = frame.top();
         let bottom = frame.bottom();
         let top_color =
-            mask_color(request.board, "F.Mask").unwrap_or(egui::Color32::from_rgb(28, 70, 62));
+            mask_color(request.board, "F.Mask").unwrap_or(egui::Color32::from_rgb(52, 106, 94));
         let bottom_color =
-            mask_color(request.board, "B.Mask").unwrap_or(egui::Color32::from_rgb(26, 58, 66));
+            mask_color(request.board, "B.Mask").unwrap_or(egui::Color32::from_rgb(50, 98, 116));
         let top_material = Material::new(top_color, 0.0, 0.58);
         let bottom_material = Material::new(bottom_color, 0.0, 0.58);
         let side_material = Material::new(theme::FR4_SIDE, 0.0, 0.8);
@@ -999,21 +999,21 @@ fn mask_color(board: &Board, layer: &str) -> Option<egui::Color32> {
     let entry = board.stackup.iter().find(|entry| entry.name == layer)?;
     let color = entry.color.as_deref()?.to_ascii_lowercase();
     if color.contains("black") {
-        Some(egui::Color32::from_rgb(32, 38, 48))
+        Some(egui::Color32::from_rgb(88, 100, 118))
     } else if color.contains("blue") {
-        Some(egui::Color32::from_rgb(24, 68, 112))
+        Some(egui::Color32::from_rgb(44, 104, 162))
     } else if color.contains("red") {
-        Some(egui::Color32::from_rgb(112, 36, 36))
+        Some(egui::Color32::from_rgb(118, 40, 40))
     } else if color.contains("purple") {
-        Some(egui::Color32::from_rgb(76, 44, 104))
+        Some(egui::Color32::from_rgb(82, 50, 110))
     } else if color.contains("white") {
-        Some(egui::Color32::from_rgb(190, 198, 206))
+        Some(egui::Color32::from_rgb(196, 204, 212))
     } else if color.contains("yellow") {
-        Some(egui::Color32::from_rgb(146, 116, 40))
+        Some(egui::Color32::from_rgb(152, 122, 46))
     } else if color.contains("green") {
-        Some(egui::Color32::from_rgb(28, 92, 72))
+        Some(egui::Color32::from_rgb(46, 120, 100))
     } else if color.contains("fr4") {
-        Some(egui::Color32::from_rgb(30, 78, 66))
+        Some(egui::Color32::from_rgb(44, 100, 88))
     } else {
         None
     }

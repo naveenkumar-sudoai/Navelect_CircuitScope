@@ -138,10 +138,11 @@ Implemented and verified in 0.1.0:
     `~/bin`, `XDG_BIN_HOME` and common system locations; FastHenry, KiTherm
     and pdftotext use it, with environment overrides preserved;
   - Switching & EM auto-probes FastHenry and shows READY when installed;
-  - 3D copper ribbons use per-vertex joins/caps and larger copper-layer Z
-    separation (display-only; analysis geometry unchanged), with brighter
-    lighting/background/mask colors, more sensitive orbit drag and a taller
-    top bar with project-title padding.
+  - 2D tracks and 3D copper ribbons use per-vertex joins/caps; 3D copper layers
+    use larger display-only Z separation (analysis geometry unchanged);
+  - 3D brightness was raised twice and navigation follows CAD conventions
+    (left/middle/right drag orbits, Shift-drag pans, direct camera tracking);
+  - the top bar is taller with project-title padding.
 - Unit and integration tests including deterministic fixtures and optional
   external-board connectivity regression tests.
 

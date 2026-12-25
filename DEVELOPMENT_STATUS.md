@@ -488,11 +488,20 @@ The Phase 1 foundation is usable. It is not a completed product.
   resolver path was revalidated with a real external run.
 - 3D copper ribbons now place a round join/cap disk at every imported track
   vertex and use larger Z separation for board copper, tracks, pads and vias
-  to avoid depth-buffer z-fighting. These are display-only changes; analysis
-  still uses the imported track points and lengths.
-- 3D brightness was raised through shader exposure/ambient/background changes,
-  brighter 3D mask colors and less metallic diffuse attenuation. The orbit
-  drag sensitivity increased from 0.006 to 0.010 rad/px.
+  to avoid depth-buffer z-fighting. The same per-vertex round join/cap disk is
+  now drawn for 2D tracks, including the selection highlight, so split route
+  records no longer leave broken corners in the 2D view. These are
+  display-only changes; analysis still uses the imported track points and
+  lengths.
+- 3D brightness was raised twice: shader exposure/ambient/headlight/background
+  changes, brighter black/blue/green/FR4 mask colors, and less metallic
+  diffuse attenuation. The final pass also lifted the black bottom-mask and
+  headlight terms so underside views are no longer near-black.
+- Navigation now follows CAD conventions: left, middle or right drag orbits,
+  Shift-drag pans, scroll zooms, and double-click fits. Orbit dragging updates
+  the camera directly (no easing tail) while still using 0.010 rad/px drag
+  sensitivity; middle- and right-button orbit plus Shift-middle pan were
+  pointer-verified through the debug build.
 - The top bar height/margin was increased and the project block has explicit
   top padding; the project name no longer sits against the window edge.
 
@@ -724,9 +733,12 @@ Real-board checks run through the application at this snapshot:
   `/home/naveenkumar/.local/bin/fasthenry` (FastHenry 3.0.1) and enabled the
   loop run. KiTherm was revalidated through the shared resolver (U1 source/
   body Tmax 117.80 °C, SPARTA 0.3.9 GPU). Before/after 3D captures confirmed
-  brighter lighting/backgrounds, continuous copper ribbons with vertex joins
-  and better copper-layer separation; orbit sensitivity and top-bar spacing
-  were increased. These 3D changes are display-only.
+  two brightness passes, continuous copper ribbons with vertex joins and
+  better copper-layer separation; the second pass also added 2D per-vertex
+  track joins and CAD-style middle/right-drag orbit with direct camera
+  tracking (middle- and right-button orbit plus Shift-middle pan were
+  pointer-tested). Orbit sensitivity and top-bar spacing were increased.
+  These display changes are visual-only.
 
 Additional verification in the handoff environment:
 
@@ -769,8 +781,11 @@ Additional verification in the handoff environment:
   16 mm) into the report. With a GUI-like `PATH=/usr/bin:/bin`, the installed
   Switching & EM workspace auto-probed FastHenry and showed READY with
   `/home/naveenkumar/.local/bin/fasthenry` and an enabled loop button. Installed
-  3D captures of `chill_vandu` confirmed the brighter top/B.Cu views, joined
-  track ribbons and improved project-title spacing.
+  2D/3D captures of `chill_vandu` confirmed the second brightness pass, round
+  track joins in both views, the CAD orbit help line and improved project-title
+  spacing. A live installed-release test with a slow middle-button drag changed
+  the rendered 3D view, confirming CAD-style orbit input; the debug build also
+  verified right-drag orbit and Shift+middle pan.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -834,10 +849,10 @@ captured for:
 - Revision Lab optional AI assistant section (off by default, empty provider
   command, advisory/no-network note); the command/review were not run in the
   screenshot because no local model was available;
-- `chill_vandu` 3D top and bottom before/after usability captures: brighter
-  board/background/mask, round track joins and depth-separated copper layers
-  (blue B.Cu traces remain visually continuous), plus the increased project
-  title top padding;
+- `chill_vandu` 2D and 3D top/bottom before/after usability captures: brighter
+  board/background/mask, round track joins in both views, depth-separated
+  copper layers (blue B.Cu traces remain visually continuous), the CAD orbit
+  help line and the increased project-title top padding;
 - 4-layer `sneaky_assistant` board: 2D and 3D exploded stack;
 - valid empty board;
 - bad path error state.

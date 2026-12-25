@@ -777,8 +777,22 @@ fn calligraphy_track(
                 Color32::from_rgba_unmultiplied(86, 228, 202, 42),
             ),
         ));
+        let radius = (width + 6.0) * 0.5;
+        for point in &points {
+            painter.circle_filled(
+                *point,
+                radius,
+                Color32::from_rgba_unmultiplied(86, 228, 202, 42),
+            );
+        }
     }
-    painter.add(Shape::line(points, Stroke::new(width, color)));
+    painter.add(Shape::line(points.clone(), Stroke::new(width, color)));
+    // Egui's polyline miter only helps inside one track; routes are commonly
+    // split across several track records. Round caps at every vertex close
+    // those inter-track corner gaps in the 2D view too.
+    for point in &points {
+        painter.circle_filled(*point, width * 0.5, color);
+    }
 }
 
 fn paint_pad(painter: &Painter, pad: &Pad, canvas: &CanvasTransform, color: Color32) {
@@ -1058,7 +1072,10 @@ fn draw_item_highlight(
                     .map(|point| canvas.to_screen(*point))
                     .collect();
                 if points.len() >= 2 {
-                    painter.add(Shape::line(points, stroke));
+                    painter.add(Shape::line(points.clone(), stroke));
+                    for point in &points {
+                        painter.circle_filled(*point, width * 0.5, color);
+                    }
                 }
             }
         }

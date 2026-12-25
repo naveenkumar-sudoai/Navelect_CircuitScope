@@ -57,13 +57,16 @@ decoration.
   navigator, provenance-aware inspector and a contextual toolbar.
 - **Interactive 2D** — top/bottom views, layer visibility, net highlighting,
   component labels with collision avoidance, scale bar, distance measurement
-  and hit-testing for footprints, pads, tracks and vias.
+  and hit-testing for footprints, pads, tracks and vias. Tracks receive round
+  vertex joins/caps so corners stay continuous across split route records.
 - **Interactive 3D** — a real `wgpu` renderer with depth testing and MSAA,
   orbit/pan/zoom, camera presets, click picking, component selection, net
   highlighting, an assembled board view and an exploded layer-stack view.
   Copper display ribbons use round vertex caps plus depth-separated copper
   layers so tracks stay visually continuous instead of breaking at bends or
-  z-fighting with planes.
+  z-fighting with planes. Navigation follows CAD conventions: drag,
+  middle-drag or right-drag orbits, Shift-drag pans, the wheel zooms and
+  double-click fits; orbit dragging drives the camera directly.
 - **Board thermal analysis (first slice)** — steady-state 2D finite-volume
   conduction in the board plane with top/bottom convection, stackup copper
   coverage and explicit heat sources. The result is shown as a 2D/3D heatmap
@@ -533,8 +536,13 @@ auto-detected `/home/naveenkumar/.local/bin/fasthenry` (FastHenry 3.0.1) and
 enabled the loop run; the KiTherm path was also revalidated (U1 source/body
 Tmax 117.80 °C, SPARTA 0.3.9 GPU). 3D screenshots confirmed joined/capped
 copper ribbons, depth-separated copper layers, brighter exposure/backgrounds
-and a larger project-title top margin. These 3D mesh offsets and joins are
-display-only and do not change track lengths, geometry or analysis inputs.
+and a larger project-title top margin. The second display pass added the same
+round vertex joins to 2D tracks, raised 3D exposure/headlight and dark-mask
+brightness again, and switched to CAD-style middle/right-drag orbit with
+direct camera tracking; pointer automation verified middle- and right-button
+orbit plus Shift-middle pan on the debug build. These display offsets and
+joins are visual-only and do not change track lengths, geometry or analysis
+inputs.
 
 The rotation and back-side placement convention was verified by checking that
 imported pad centres land near same-net track endpoints/vias across real

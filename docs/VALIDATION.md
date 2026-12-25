@@ -338,11 +338,16 @@ The automated analysis checks are:
 - The KiTherm adapter was re-run through the same resolver: U1 source/body
   Tmax 117.80 °C with SPARTA 0.3.9 GPU; this is a fresh run of the same model,
   not a comparison measurement.
-- `chill_vandu` 3D top and B.Cu bottom captures were compared before/after:
-  lighting/background and black-mask brightness were raised; track ribbons now
-  use vertex join/cap disks and larger display-cell Z separation so copper
-  reads as continuous. Orbit sensitivity is 0.010 rad/px. These are visual-only
+- `chill_vandu` 2D and 3D top/B.Cu-bottom captures were compared before/after.
+  Two brightness passes raised exposure, ambient/headlight lighting and
+  background/mask colors; 3D track ribbons use vertex join/cap disks and larger
+  display-cell Z separation, and 2D tracks now use matching per-vertex round
+  joins/caps (including the selection highlight). These are visual-only
   changes; imported track lengths and analysis inputs are unchanged.
+- CAD-style navigation was exercised on the debug build with X11 pointer
+  automation: middle-drag orbit, right-drag orbit and Shift+middle-drag pan all
+  changed the rendered view. Orbit drag drives the camera directly at
+  0.010 rad/px. The debug build's screenshots show the updated 3D help line.
 - The project title block's top edge was measured at 18 px after the top-bar
   spacing change (previously close to the window edge).
 
@@ -433,10 +438,11 @@ Checked states:
 - The SI line-loss inputs/readouts sit below the initial 900px viewport in the
   captured signal workspace; the formula tests and report loss section
   validate that path.
-- `chill_vandu` 3D top/B.Cu-bottom before/after captures showing brighter
-  copper/background and joined track ribbons; the project title's increased
-  top spacing; and Switching & EM showing FastHenry READY from a minimal-PATH
-  launch (the Run button was not pointer-clicked in that capture).
+- `chill_vandu` 2D and 3D top/B.Cu-bottom before/after captures showing
+  brighter copper/background, joined track corners in both views and the CAD
+  orbit help line; the project title's increased top spacing; and Switching &
+  EM showing FastHenry READY from a minimal-PATH launch (the Run button was not
+  pointer-clicked in that capture).
 - 4-switch schematic inventory, netlist-backed topology evidence and power
   condition loading; SGP40 Power Analysis component/provenance detail, loss
   editor, waveform signal mapping, post-V×I loss table and the resulting
@@ -553,13 +559,10 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
 - the SI frequency/conductivity/loss-tangent inputs; the loss formula tests,
   report rendering and startup report path exercised the same values, not
   pointer typing;
-- the new 0.010 rad/px orbit-drag sensitivity and the increased project-title
-  top padding; screenshots verified the resulting layout, and an earlier
-  desktop pass verified 3D orbit drag, but the new drag feel was not
-  re-measured by pointer automation;
 - drag-and-drop of a project file;
-- scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
-  the UI (the camera/picking maths has unit tests);
+- scroll-wheel zoom, Shift+left/right-drag pan and 3D click-selection through
+  the UI (middle/right orbit and Shift+middle pan were pointer-verified; the
+  camera/picking maths has unit tests);
 - global keyboard shortcuts (Ctrl+O, 1/2, F, M, Esc) and 3D toolbar buttons
   (Layer stack, Iso/Top/Bottom, Fit).
 
