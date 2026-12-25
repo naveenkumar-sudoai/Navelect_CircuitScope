@@ -7,6 +7,7 @@
 pub mod analysis;
 pub mod app;
 pub mod chrome;
+pub mod datasheet_ui;
 pub mod document;
 pub mod inspector;
 pub mod pi_ui;

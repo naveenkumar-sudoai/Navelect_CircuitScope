@@ -12,8 +12,9 @@
 > external engines remain planned; a FastHenry U-loop adapter and RLC
 > switching-ringing model are integrated. The Analyze tab is organized into
 > Power Analysis, Thermal, Power Integrity, Switching & EM, Signal Integrity
-> and Revision Lab; Revision Lab can export a Markdown session report. Last
-> reviewed 2026-12-25.
+> and Revision Lab; Revision Lab can export a Markdown session report. A
+> component-scoped local PDF datasheet reader uses optional Poppler
+> `pdftotext` for reference text only. Last reviewed 2026-12-25.
 
 ## 1. System overview
 
@@ -250,6 +251,10 @@ physics of their own:
   U-shaped rectangular loop deck from user dimensions/cross-section and parses
   `Zc.mat` for port R/X/L. It does not yet map actual board copper or
   component bodies into a deck.
+- `datasheet` — probes Poppler `pdftotext` and extracts selectable text from a
+  user-selected local PDF with version, counts and truncation warnings. No
+  OCR, provider lookup or automatic rating extraction; returned text is
+  reference material and is not read by any computational engine.
 
 External binaries and their licenses are not bundled. Missing tools, solver
 setup problems and process failures become explicit errors; the adapter never
@@ -264,10 +269,11 @@ Application modules:
 |---|---|
 | `app.rs` | eframe application, load/dialog jobs, top/status chrome, keyboard shortcuts, screenshot mode, selection spec resolution |
 | `document.rs` | Open project workspace state: layer visibility, selection, net highlight, measurement, cameras, cached render data, current GPU scene |
-| `analysis.rs` | Six-workspace Analyze navigation, thermal readiness and solve dispatch, overlay gating, KiTherm/FastHenry background state, power/current/switching/revision state ownership and report-export dispatch |
+| `analysis.rs` | Six-workspace Analyze navigation, thermal readiness and solve dispatch, overlay gating, KiTherm/FastHenry background state, power/current/switching/revision/datasheet state ownership and report-export dispatch |
 | `pi_ui.rs` | Power Integrity workspace: net/pad selection, current/grid/material controls, background DC solve, stale-result handling, result/terminal/layer tables and overlay-layer controls |
 | `switching_ui.rs` | Switching & EM workspace: FastHenry U-loop controls/readiness/background solve, RLC overshoot inputs/results and explicit coupling/EM gaps |
 | `revision_ui.rs` | Revision Lab: current summary, baseline `.kicad_pcb` import (background UI/blocking CLI), structural diff views and Markdown report request |
+| `datasheet_ui.rs` | Component-scoped local PDF datasheet reader: background/blocking pdftotext extraction, searchable reference text and explicit extraction/tool provenance |
 | `report.rs` | Markdown engineering report renderer and explicit-path export for the current session |
 | `signal_ui.rs` | Selected-net signal state, microstrip extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
 | `power_ui.rs` | Power project-summary/netlist counts, connectivity-backed topology evidence, component/provenance/pin-net inspection, operating profiles/operating-point estimate, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
@@ -304,7 +310,8 @@ Application modules:
   analysis mode, component inventory, operating profiles and loss entries,
   Power Integrity net/terminals/settings/background receiver/result, KiTherm
   environment/background receiver/result, Switching & EM FastHenry/RLC state,
-  Revision Lab current/baseline/diff and report status),
+  Revision Lab current/baseline/diff and report status, and datasheet
+  extraction state),
 - a cached `Arc<GpuScene>` and a dirty flag.
 
 `Document::ensure_scene` rebuilds the CPU scene when 3D layer visibility, net
@@ -431,6 +438,9 @@ and permits future result volumes/meshes to reuse the same path.
 - Revision Lab baseline imports run on a background thread from the UI and
   synchronously on CLI startup (`--baseline`) so `--report` can include the
   completed diff. Report rendering/writing is synchronous.
+- Datasheet extraction runs on a background thread from the UI and
+  synchronously for `--datasheet` startup so a startup report can include the
+  source/version/counts.
 
 There is no async runtime or network client in the core path.
 
@@ -505,8 +515,8 @@ exist today: `cs-core`, `cs-kicad`, `cs-analysis` and `cs-app`.
 | UI/workspace manager | `cs-app` | present, basic layouts |
 | KiCad importer | `cs-kicad` | present (board geometry, schematic symbol inventory, BOM, optional `kicad-cli` netlist; no native netlister) |
 | PCB geometry engine | `cs-core` + `cs-app::polygon` | present, incremental |
-| Component intelligence | `cs-kicad` raw import + `cs-analysis` reconciliation + `cs-app` UI | partial (provenance/classification/topology hints; no schematic connectivity, datasheet content or persistent component DB) |
-| Datasheet retrieval | `cs-components` adapters planned | partial (datasheet URLs imported when present; no fetch/parse) |
+| Component intelligence | `cs-kicad` raw import + `cs-analysis` reconciliation + `cs-app` UI | partial (provenance/classification/topology hints; no persistent component DB; datasheet references can be read as local PDF text) |
+| Datasheet retrieval | `cs-engines::datasheet` + `cs-app::datasheet_ui` + future provider adapters | partial (local PDF text extraction; no provider fetch/cache/OCR or automatic ratings) |
 | Operating conditions | `cs-analysis` profiles + `cs-app` editor | partial (per-session profiles, ideal-CCM operating point and loss entries; no persistence) |
 | Electrical analysis | `cs-analysis` | partial (ideal lossless transmission line, ideal-CCM currents and first-order component losses; no circuit simulator) |
 | Thermal analysis | `cs-analysis` (board plane) + `cs-engines`/KiTherm (3D) | partial (steady-state 2D board plane plus optional KiTherm 3D source/package runs; no Elmer selection, airflow or transient) |
@@ -599,6 +609,11 @@ Adapters must not claim a result is valid beyond its model. See
     geometry or electrical comparison. Baselines are not persisted across app
     restarts, reports are Markdown only, and missing analyses are explicitly
     listed as not run rather than inferred.
+14. **Datasheet text is local reference extraction, not an authoritative data
+    source.** It can be incomplete or layout-distorted, may require OCR for
+    scanned PDFs (not implemented) and is never consumed by a solver. Provider
+    lookup, persistent caching and automatic parameter/rating extraction are
+    absent.
 
 ## 10. Related documents
 

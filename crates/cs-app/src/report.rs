@@ -40,6 +40,7 @@ pub fn render_markdown(board: &Board, analysis: &AnalysisState) -> String {
 
     board_section(&mut out, board, &revision);
     inventory_section(&mut out, analysis, board);
+    datasheet_section(&mut out, analysis);
     power_section(&mut out, analysis);
     revision_section(&mut out, analysis);
     thermal_section(&mut out, analysis);
@@ -446,6 +447,55 @@ fn power_section(out: &mut String, analysis: &AnalysisState) {
         let _ = writeln!(out, "- LTspice waveform error: {error}");
     }
     out.push('\n');
+}
+
+fn datasheet_section(out: &mut String, analysis: &AnalysisState) {
+    let datasheet = &analysis.datasheet;
+    let _ = writeln!(out, "## Datasheet reference\n");
+    if datasheet.loading {
+        let _ = writeln!(
+            out,
+            "- A local PDF datasheet extraction is still running.\n"
+        );
+    }
+    if let Some(error) = &datasheet.error {
+        let _ = writeln!(out, "- Extraction error: {error}");
+    }
+    match &datasheet.loaded {
+        Some(loaded) => {
+            let _ = writeln!(
+                out,
+                "- Reference: {} · file: `{}`",
+                datasheet
+                    .reference
+                    .as_deref()
+                    .unwrap_or("unselected component"),
+                loaded.path.display()
+            );
+            let _ = writeln!(
+                out,
+                "- Extracted via {} ({}) · {} chars extracted · {} chars retained · {:.2} s",
+                loaded.tool,
+                loaded.version,
+                loaded.extracted_chars,
+                loaded.text.chars().count(),
+                loaded.elapsed_seconds
+            );
+            for warning in &loaded.warnings {
+                let _ = writeln!(out, "- Warning: {warning}");
+            }
+            let _ = writeln!(
+                out,
+                "- The extracted text is reference material, is not reproduced in full in this report, and is not consumed by any numerical solver.\n"
+            );
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "No local PDF datasheet text is loaded in this session; inventory datasheet fields are shown in the component table.\n"
+            );
+        }
+    }
 }
 
 fn revision_section(out: &mut String, analysis: &AnalysisState) {
@@ -872,6 +922,7 @@ fn limitations_section(out: &mut String, board: &Board, analysis: &AnalysisState
         "FastHenry is a user-entered U-loop model rather than an actual board copper extraction; the loop and RLC results are not a full switching-device or EM simulation.",
         "Signal integrity is a zero-thickness microstrip plus ideal lossless transmission-line model; inner-layer stripline, losses, coupling and full-wave effects are not included.",
         "Component losses are first-order models requiring user/imported data; operating profiles and analyses are session-only.",
+        "Datasheet text is local PDF reference extraction via optional pdftotext; OCR, provider lookup and automatic rating extraction are not implemented.",
         "The report compares a structural summary, not a segment-by-segment geometry diff; the FNV-1a fingerprint is not cryptographic.",
     ] {
         let _ = writeln!(out, "- {limitation}");
@@ -953,6 +1004,7 @@ mod tests {
         assert!(report.contains("# Navelect CircuitScope engineering report"));
         assert!(report.contains("## Board summary"));
         assert!(report.contains("## Component inventory"));
+        assert!(report.contains("## Datasheet reference"));
         assert!(report.contains("## Revision comparison"));
         assert!(report.contains("No baseline board was loaded"));
         assert!(report.contains("## Thermal (built-in board-plane)"));
@@ -1004,5 +1056,21 @@ mod tests {
         let written = std::fs::read_to_string(&path).unwrap();
         assert_eq!(written, report);
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn includes_a_loaded_local_datasheet_reference() {
+        if circuitscope_engines::pdftotext_environment().is_err() {
+            return;
+        }
+        let project = fixture_project();
+        let mut analysis = AnalysisState::new(&project);
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/datasheet_sample.pdf");
+        analysis.datasheet.load_blocking("U1", path).unwrap();
+        let report = render_markdown(&project.board, &analysis);
+        assert!(report.contains("## Datasheet reference"));
+        assert!(report.contains("Extracted via pdftotext"));
+        assert!(report.contains("datasheet_sample.pdf"));
     }
 }

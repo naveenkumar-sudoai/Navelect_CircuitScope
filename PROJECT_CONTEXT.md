@@ -107,6 +107,13 @@ Implemented and verified in 0.1.0:
   - report includes board/inventory/power/revision/thermal/KiTherm/current/
     switching/SI results with assumptions and explicit "not run" labels;
   - Analyze workspace navigation now uses six full-name workspaces.
+- Datasheet reader slice:
+  - `cs-engines::datasheet` probes/runs optional Poppler `pdftotext` on
+    user-selected local PDFs and reports tool version, counts and warnings;
+  - Power workspace component-scoped reader with background UI extraction,
+    blocking `--datasheet` startup and searchable reference text;
+  - report includes a Datasheet reference section; text is never used by a
+    solver, and OCR/provider lookup/cache/automatic ratings remain absent.
 - Native file dialogs, background import jobs, screenshot QA mode.
 - Unit and integration tests including deterministic fixtures and optional
   external-board connectivity regression tests.
@@ -116,8 +123,9 @@ Implemented and verified in 0.1.0:
 - Native non-KiCad netlist extraction and additional power-stage topologies
   (diode-rectified, transformer/isolated, parallel-device, multi-stage) plus
   confirmation controls for ambiguous stage/rail roles.
-- LCSC/JLCPCB/manufacturer lookups, datasheet content, persistent part
-  databases/caches and SPICE models.
+- LCSC/JLCPCB/manufacturer lookups, online/provider datasheet content,
+  persistent part databases/caches and SPICE models; local user-selected PDF
+  text extraction is integrated but remains reference-only.
 - Circuit simulation, rating/datasheet-aware operating-point derivation beyond
   ideal CCM (including inductor ripple and transition mode) and
   advanced/temperature-dependent loss models.
@@ -196,7 +204,8 @@ KiCad files ──► cs-kicad (project resolver + board/schematic/BOM + optiona
                                            ├── revision summary/diff
                                            └── connectivity/topology + losses
                                       cs-engines ──► optional KiTherm 3D thermal,
-                                                      FastHenry U-loop
+                                                      FastHenry U-loop,
+                                                      pdftotext datasheet text
 ```
 
 Crates:
@@ -244,7 +253,7 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 │   ├── cs-core/          domain model + geometry + validation
 │   ├── cs-kicad/         S-expression parser + board/schematic/BOM/netlist import
 │   ├── cs-analysis/      thermal/SI/current/RLC/revision, topology/operating point and loss engines
-│   ├── cs-engines/       optional external-process adapters (KiTherm 3D, FastHenry loop)
+│   ├── cs-engines/       optional external-process adapters (KiTherm 3D, FastHenry loop, pdftotext)
 │   └── cs-app/
 │       ├── src/          app, chrome, views, renderers, inspector, sidebar
 │       └── assets/       icon + OFL fonts
@@ -342,8 +351,9 @@ hardware performance has not been benchmarked.
 Verification tooling (`rustfmt` 1.12.0 and Clippy 0.1.101) is installed in an
 isolated rustup toolchain because it was not present in the system Rust
 installation. `cargo fmt --check`, Clippy with `-D warnings`, and the
-130-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
-at `~/.local/bin/fasthenry`; FasterCap, openEMS and Elmer are absent.
+137-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
+at `~/.local/bin/fasthenry`; Poppler `pdftotext` 26.01.0 is installed for
+local datasheet text. FasterCap, openEMS and Elmer are absent.
 
 `rfd`'s Linux backend uses the XDG desktop portal. On minimal systems without a
 portal, file dialogs can fail; drag-and-drop and the explicit path argument
@@ -388,6 +398,10 @@ verification.
 - No saved analysis runs or project files. The Markdown report is assembled
   from the current session only; Revision Lab compares a loaded baseline
   structurally within the session and is not a full geometry/electrical diff.
+- The datasheet reader extracts selectable text from a local PDF only; OCR,
+  provider/network lookup, persistent caching and automatic rating/parameter
+  extraction are absent. Extracted text is reference material and never feeds
+  a solver.
 - No CI workflow or signed installers yet.
 - Application license is undecided (`UNLICENSED` in Cargo metadata). Font
   licenses and third-party crate licenses are documented; external full-physics
@@ -422,7 +436,8 @@ verification.
    Fedora verification; CI.
 2. **Phase 2**: additional connectivity-backed topologies and confirmation
    controls, LCSC/JLCPCB/manufacturer lookup through provider adapters,
-   datasheet content, local component DB/cache and missing-information flow.
+   online datasheet content (local PDF extraction is integrated), local
+   component DB/cache and missing-information flow.
 3. **Extend analysis**: persist profiles/loss entries, add
    temperature-dependent loss models and transient/package paths; extend the
    now-integrated KiTherm adapter with cancellation, retained workspaces,

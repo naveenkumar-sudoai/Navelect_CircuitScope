@@ -66,6 +66,7 @@ OPTIONS:
         --solve-current     Run the DC current-distribution solver
         --baseline <PATH>   Load a baseline .kicad_pcb for Revision Lab
         --report <PATH>     Write a Markdown engineering report after startup analyses
+        --datasheet <PATH>  Load a local PDF datasheet for the selected component
     -h, --help              Print this help
     -V, --version           Print the application version
 
@@ -99,6 +100,7 @@ struct CliOptions {
     current_startup: CurrentStartupOptions,
     baseline: Option<PathBuf>,
     report: Option<PathBuf>,
+    datasheet: Option<PathBuf>,
     help: bool,
     version: bool,
 }
@@ -128,6 +130,7 @@ impl Default for CliOptions {
             current_startup: CurrentStartupOptions::default(),
             baseline: None,
             report: None,
+            datasheet: None,
             help: false,
             version: false,
         }
@@ -190,6 +193,7 @@ fn main() -> ExitCode {
         current_startup: options.current_startup,
         baseline: options.baseline,
         report: options.report,
+        datasheet: options.datasheet,
     };
     let result = eframe::run_native(
         "Navelect CircuitScope",
@@ -443,6 +447,12 @@ fn parse_args(arguments: impl Iterator<Item = String>) -> Result<CliOptions, Str
                     .next()
                     .ok_or_else(|| "--report requires an output path".to_owned())?;
                 options.report = Some(PathBuf::from(value));
+            }
+            "--datasheet" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| "--datasheet requires a PDF path".to_owned())?;
+                options.datasheet = Some(PathBuf::from(value));
             }
             "--width" => {
                 let value = arguments
@@ -701,6 +711,8 @@ mod tests {
         assert_eq!(options.baseline, Some(PathBuf::from("prev.kicad_pcb")));
         let options = parse(&["board.kicad_pcb", "--report", "report.md"]).unwrap();
         assert_eq!(options.report, Some(PathBuf::from("report.md")));
+        let options = parse(&["board.kicad_pcb", "--datasheet", "part.pdf"]).unwrap();
+        assert_eq!(options.datasheet, Some(PathBuf::from("part.pdf")));
     }
 
     #[test]

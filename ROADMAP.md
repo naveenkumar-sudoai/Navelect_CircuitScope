@@ -68,6 +68,9 @@ Implemented:
 - Optional KiCad `kicad-cli` schematic netlist export and parsed pin/net
   connectivity attached to component records, with root-schematic resolution
   and extraction warnings retained.
+- Component-scoped local PDF datasheet reader using optional Poppler
+  `pdftotext`, with background extraction, search, tool/version/count
+  provenance and a reference-only report section; no OCR or solver input.
 - Connectivity-backed recognition of four-switch buck-boost and synchronous
   buck/boost stages (switches, switch nodes, inductors, input/output rails);
   component-mix hints remain a clearly labelled fallback.
@@ -85,13 +88,15 @@ Still to do:
   transformer-isolated, parallel-device, multi-stage) and confirmation controls
   for ambiguous stages/rail roles; native non-KiCad netlist extraction is not
   implemented.
-- Provider-adapter interface for LCSC/JLCPCB, manufacturer sites, local
-  datasheet/model libraries and user files.
+- Online provider-adapter interface for LCSC/JLCPCB, manufacturer sites,
+  local datasheet/model libraries and user files (local user-selected PDF text
+  extraction is implemented).
 - Exact-part lookup first (MPN/LCSC), confidence/confirmation workflow when
   ambiguous.
 - Local reusable component database with cache, source URLs, timestamps and
   per-parameter provenance.
-- Datasheet/characteristic extraction candidates; no silently invented values.
+- OCR, provider downloads, persistent datasheet cache and
+  datasheet/characteristic extraction candidates; no silently invented values.
 - Missing-information panel that asks only for what an analysis needs.
 - SPICE model association and file metadata (not electrical simulation yet).
 - Offline reuse of previously fetched data, saved component evidence and

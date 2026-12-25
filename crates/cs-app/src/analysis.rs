@@ -14,6 +14,7 @@ use circuitscope_engines::{
 };
 use eframe::egui::{self, Align, Button, Color32, FontId, Layout, RichText, Stroke, Ui, vec2};
 
+use crate::datasheet_ui::DatasheetState;
 use crate::document::Document;
 use crate::pi_ui::PowerIntegrityState;
 use crate::power_ui::PowerAnalysisState;
@@ -43,6 +44,7 @@ pub struct AnalysisState {
     pub thermal_overlay: bool,
     pub si: SignalIntegrityState,
     pub power: PowerAnalysisState,
+    pub datasheet: DatasheetState,
     pub pi: PowerIntegrityState,
     pub switching: SwitchingState,
     pub revision: RevisionState,
@@ -65,6 +67,7 @@ impl AnalysisState {
             thermal_overlay: true,
             si: SignalIntegrityState::default(),
             power: PowerAnalysisState::new(project),
+            datasheet: DatasheetState::default(),
             pi: PowerIntegrityState::default(),
             switching: SwitchingState::default(),
             revision: RevisionState::default(),
@@ -353,7 +356,13 @@ fn analysis_panel(
                 crate::signal_ui::show(ui, board, &mut analysis.si, selected_net);
         }
         AnalysisMode::Power => {
-            let power = crate::power_ui::show(ui, board, &mut analysis.power, selected_footprint);
+            let power = crate::power_ui::show(
+                ui,
+                board,
+                &mut analysis.power,
+                &mut analysis.datasheet,
+                selected_footprint,
+            );
             outcome.apply_power_thermal |= power.apply_thermal;
         }
         AnalysisMode::PowerIntegrity => {

@@ -14,6 +14,7 @@ use circuitscope_analysis::{
 use circuitscope_core::{Board, LoadedProject, SchematicNetlist};
 use eframe::egui::{self, Align, Button, Color32, FontId, Layout, RichText, Ui, vec2};
 
+use crate::datasheet_ui::DatasheetState;
 use crate::theme;
 use crate::widgets::{badge, secondary_button, section_label, text_dim};
 
@@ -254,6 +255,7 @@ pub fn show(
     ui: &mut Ui,
     board: &Board,
     power: &mut PowerAnalysisState,
+    datasheet: &mut DatasheetState,
     selected_footprint: Option<usize>,
 ) -> PowerPanelOutcome {
     power.sync_board_selection(board, selected_footprint);
@@ -333,6 +335,7 @@ pub fn show(
                 .cloned();
             if let Some(component) = &selected_component {
                 component_details(ui, component);
+                crate::datasheet_ui::show(ui, power, datasheet);
                 let profile_index = power.selected_profile;
                 let default_entry = LossEntry::default_for_class(component.class);
                 {

@@ -1,16 +1,17 @@
 # Validation Log
 
-**Snapshot:** 2026-12-25 · v0.1.0 power-analysis, current-distribution, switching-loop and revision preview<br>
+**Snapshot:** 2026-12-25 · v0.1.0 power-analysis, current-distribution, switching-loop, revision and local-datasheet preview<br>
 **Environment:** Fedora Linux 44, Rust stable 1.101.0, `kicad-cli` 10.0.9,
 optional KiTherm v0.3.0 + Gmsh 4.15.2 + SPARTA 0.3.9 (GPU), FastHenry 3.0.1,
+Poppler `pdftotext` 26.01.0,
 Mesa llvmpipe software Vulkan
 (no hardware DRM device in the session).
 FasterCap, openEMS and Elmer are not installed.
 
 This log records what was actually verified for import, geometry, rendering,
 interaction and the current first-order analysis/power slices. The thermal,
-signal-integrity, DC-current, FastHenry/RLC, revision/report and power-loss checks below
-validate narrow models against
+signal-integrity, DC-current, FastHenry/RLC, revision/report, local-datasheet
+and power-loss checks below validate narrow models against
 analytical cases, encoded examples and fixture/UI wiring; they are **not**
 sign-off, measurement validation or full-physics solver validation.
 
@@ -22,7 +23,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **130 tests passed, 0 failed**.
+Result at the snapshot: **137 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -51,12 +52,14 @@ Coverage by area:
   options, thermal KiTherm request mapping, current-startup mapping, PI
   selection/request construction, background current solve and loss-to-thermal
   wiring, RLC workspace response tests and an opt-in background FastHenry
-  run, report rendering/write, Revision Lab baseline import/diff (35 tests).
+  run, report rendering/write, Revision Lab baseline import/diff and
+  datasheet extraction state (38 tests).
 - `cs-engines`: KiTherm duplicate-power/convention-boundary checks and opt-in
   real KiTherm run; FastHenry deck construction, `Zc.mat` parsing, invalid
-  dimensions and the opt-in real U-loop run (7 tests).
+  dimensions, the opt-in real U-loop run, and pdftotext probe/missing-file/
+  extraction/truncation cases (11 tests).
 - binary/CLI: display, thermal, signal-integrity, power, waveform and Power
-  Integrity/switching/revision option parsing, baseline/report options, power
+  Integrity/switching/revision option parsing, baseline/report/datasheet options, power
   operating conditions, current conditions and invalid-value rejection
   (11 tests).
 
@@ -65,7 +68,7 @@ unset; the optional reference power-project test similarly uses
 `CIRCUITSCOPE_REFERENCE_POWER_BOARD`, the KiTherm test uses
 `CIRCUITSCOPE_KITHERM_TEST_BOARD`, the current-distribution test uses
 `CIRCUITSCOPE_CURRENT_TEST_BOARD`, and the FastHenry loop test uses
-`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 130 count.
+`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 137 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -254,6 +257,18 @@ The automated analysis checks are:
   board summary, inventory table, baseline diff, and labelled "not run"
   sections for analyses not executed.
 
+### Datasheet reader
+
+- The adapter probes `pdftotext` 26.01.0, rejects missing files, extracts
+  selectable text from the fixture PDF, and truncates at a Unicode character
+  boundary with a warning.
+- The app-level background and blocking extraction tests load the fixture PDF
+  and verify the extracted text; the report test confirms a loaded reference
+  section. Tests skip cleanly when `pdftotext` is unavailable.
+- Real SGP40-D-R4 datasheet: U1's local PDF yielded 53,458 selectable
+  characters in 0.04 s; the report recorded the path, tool/version, counts and
+  reference-only scope. The PDF text is not consumed by any solver.
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -349,6 +364,11 @@ Checked states:
   component/net/stackup/count diffs; the report export button was rendered but
   the file dialog was not pointer-automated. The same report path was exercised
   through the CLI `--baseline`/`--report` startup route.
+- Power workspace with U1 selected and the real SGP40 PDF loaded through
+  `--datasheet`; the Datasheet reader sits below the initial 900px viewport.
+  Extraction, background/blocking state, search limits and report metadata are
+  covered by state tests and the generated report rather than a visible
+  screenshot of the reader text.
 
 State/CLI checks (these use the same document operations as the UI controls):
 
@@ -428,6 +448,9 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
   report export file dialog and baseline-clear button; the CLI
   `--baseline`/`--report` route and unit tests exercised the underlying
   operations and rendering, not pointer clicks;
+- the Datasheet reader file dialog and search field; extraction was exercised
+  by the fixture/state tests and the real-PDF CLI report path, not pointer
+  typing or scrolling to the reader section;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);
@@ -494,6 +517,9 @@ some show external user projects. Do not publish those without permission.
 - Segment-level geometry or electrical revision diffs, cross-app baseline
   persistence, HTML/PDF/CSV/JSON report formats, report templates/reopening,
   and reports as sign-off documents.
+- OCR of scanned datasheet PDFs, online/provider datasheet retrieval,
+  persistent datasheet caches, automatic rating/parameter extraction and
+  datasheet-grounded operating-point or thermal models.
 - Diode-rectified/topology variants beyond the supported four-switch and
   synchronous buck/boost recognition (diode-rectified, transformer-isolated,
   parallel-device, multi-stage/ambiguous networks).

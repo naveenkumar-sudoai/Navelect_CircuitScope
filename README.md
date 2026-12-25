@@ -29,9 +29,12 @@ decoration.
 > organized as Power Analysis, Thermal, Power Integrity, Switching & EM,
 > Signal Integrity and Revision Lab while retaining Layers/Parts/Nets/Issues
 > inspection.
+> A component-scoped Datasheet reader extracts selectable text from a local
+> PDF with optional Poppler `pdftotext`; OCR, online provider lookup and
+> automatic rating extraction are not implemented.
 > An optional KiTherm adapter can
 > run a real 3D Gmsh/SPARTA-or-SciPy board/package thermal case. It is not a
-> full circuit simulator, datasheet/provider extraction system, CFD/EM suite
+> full circuit simulator, complete datasheet/provider extraction system, CFD/EM suite
 > or manufacturing sign-off. Every displayed physical value comes from a
 > computed model with visible assumptions and limits.
 
@@ -76,6 +79,13 @@ decoration.
   pin/net connections are attached to the inventory. Supported power stages
   are recognized from actual connectivity; component-mix hints remain the
   clearly labelled fallback.
+- **Datasheet reader** — from the Power workspace, select a component and open
+  a local PDF; optional `pdftotext` extracts selectable text in a background
+  job with tool version, character counts, truncation warnings, a source path
+  and in-text search. The text is reference material only and is never consumed
+  by a solver. Scanned/image-only PDFs return an explicit no-text warning; OCR,
+  provider downloads, a persistent datasheet cache and automatic rating
+  extraction are not implemented.
 - **Connectivity-backed power stages and operating point** — now recognizes
   four-switch buck-boost and synchronous buck/boost stages with their
   high/low-side switches, switch nodes, inductors and input/output rails.
@@ -128,9 +138,14 @@ decoration.
   `kicad-cli sch export netlist`; it is unavailable when `kicad-cli` is not
   installed or when a unique root schematic cannot be resolved. Component-mix
   topology hints remain the fallback in that case and require confirmation.
-  Datasheet contents are not fetched or parsed; MPN, manufacturer, LCSC and
-  datasheet fields are shown only when present in imported files. A persistent
-  cross-project component database/cache is not implemented yet.
+  Datasheet URLs/content are not fetched from networks or provider APIs; a
+  user-selected local PDF can be read as reference text, and MPN, manufacturer,
+  LCSC and datasheet fields are shown only when present in imported files. A
+  persistent cross-project component database/cache is not implemented yet.
+- **Datasheet reader scope** — local PDF only, through optional Poppler
+  `pdftotext`; no OCR, provider/network lookup, persistent cache or automatic
+  rating/parameter extraction. Extracted text is reference material and never
+  feeds a numerical solver.
 - **Power-topology scope** — connectivity recognition currently covers
   complementary MOSFET/IGBT four-switch buck-boost and synchronous buck/boost
   stages. Diode-rectified, transformer-isolated, parallel-device and
@@ -239,6 +254,10 @@ with `CIRCUITSCOPE_KITHERM`). KiTherm must find Gmsh and a solver; its own
 `env` check is surfaced in the Thermal panel and no run starts unless it reports
 ready.
 
+Local PDF datasheet reading uses Poppler's `pdftotext` on `PATH` (override with
+`CIRCUITSCOPE_PDFTOTEXT`). If it is absent, the datasheet reader reports the
+missing tool; all other workflows continue to work.
+
 A GPU-capable Vulkan driver is recommended. On a machine without hardware
 Vulkan, Mesa's software rasterizer (`llvmpipe`) is sufficient to run but slow.
 Minimal desktop sessions may need an XDG desktop portal for the native
@@ -287,6 +306,7 @@ circuitscope [PROJECT] [OPTIONS]
       --solve-current        run the DC current-distribution solver
       --baseline <PATH>      load a baseline .kicad_pcb for Revision Lab
       --report <PATH>        write a Markdown engineering report after startup analyses
+      --datasheet <PATH>     load a local PDF datasheet for the selected component
   -h, --help
   -V, --version
 ```
@@ -321,6 +341,10 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --analysis switching
 circuitscope board.kicad_pcb --view 2d --panel analysis --analysis revision \
   --baseline previous_revision.kicad_pcb --report board_report.md
 
+# Read a local PDF datasheet for a selected component
+circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
+  --select ref:U1 --datasheet sensor.pdf
+
 # Four-switch operating-point estimate (also selects a schematic-only part)
 circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
   --vin 24 --vout 12 --iout 5 --fsw 100000 --power-component Q1
@@ -332,7 +356,7 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
 cs-core      UI-independent board model, units, validation findings
 cs-kicad     S-expression reader + board/schematic/BOM import + KiCad netlist extraction
 cs-analysis  thermal, SI, DC current, RLC, revision, connectivity/topology, operating-point and loss engines (no UI)
-cs-engines   optional external-process adapters (KiTherm 3D thermal, FastHenry loop)
+cs-engines   optional external-process adapters (KiTherm 3D thermal, FastHenry loop, pdftotext datasheet)
 cs-app       eframe/egui workbench, 2D canvas, wgpu 3D renderer, inspector
 ```
 
@@ -410,6 +434,13 @@ count changes, and explicit "not run" sections for analyses not executed. The
 state. The comparison is structural/summary-level, not a geometry or electrical
 sign-off diff.
 
+The local datasheet path was validated against the real SGP40 PDF: `pdftotext`
+26.01.0 extracted 53,458 selectable characters in 0.04 s and the report
+recorded the source path, tool version, counts and reference-only scope. The
+background/blocking state tests use a small fixture PDF and skip cleanly when
+`pdftotext` is absent. OCR, network/provider retrieval and automatic rating
+extraction are not implemented.
+
 The rotation and back-side placement convention was verified by checking that
 imported pad centres land near same-net track endpoints/vias across real
 boards: 74.3 %, 66.8 % and 90.3 % of the testable pad centres respectively.
@@ -442,14 +473,15 @@ CIRCUITSCOPE_FASTHENRY_TEST=1 \
   cargo test -p circuitscope-engines fasthenry::tests::optional_external_fasthenry_loop -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **130 tests**, all passing. The suite now covers
+At the 0.1.0 snapshot this is **137 tests**, all passing. The suite now covers
 analytical thermal balance, microstrip/reflection waveforms, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform
 normalization, analytic and real-board DC current distribution, a real
 FastHenry loop extraction, RLC ringing/overshoot analytics, revision summary/
-diff and Markdown report generation, a real headless KiTherm 3D thermal path
+diff and Markdown report generation, local PDF datasheet extraction, a real
+headless KiTherm 3D thermal path
 and the loss-to-thermal workflow in addition to the foundation tests. With Rust 1.101.0,
 `cargo fmt --all -- --check` and
 `cargo clippy --workspace --all-targets -- -D warnings` also pass.

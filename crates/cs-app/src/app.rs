@@ -93,6 +93,7 @@ pub struct LaunchOptions {
     pub current_startup: CurrentStartupOptions,
     pub baseline: Option<PathBuf>,
     pub report: Option<PathBuf>,
+    pub datasheet: Option<PathBuf>,
 }
 
 enum LoadState {
@@ -149,6 +150,7 @@ pub struct CircuitScopeApp {
     initial_current_startup: CurrentStartupOptions,
     initial_baseline: Option<PathBuf>,
     initial_report: Option<PathBuf>,
+    initial_datasheet: Option<PathBuf>,
     initial_display_pending: bool,
     frame_index: u64,
 }
@@ -185,7 +187,8 @@ impl CircuitScopeApp {
             || !options.power_startup.is_empty()
             || !options.current_startup.is_empty()
             || options.baseline.is_some()
-            || options.report.is_some();
+            || options.report.is_some()
+            || options.datasheet.is_some();
         let mut app = Self {
             document: None,
             view_mode: options.view,
@@ -214,6 +217,7 @@ impl CircuitScopeApp {
             initial_current_startup: options.current_startup,
             initial_baseline: options.baseline,
             initial_report: options.report,
+            initial_datasheet: options.datasheet,
             initial_display_pending,
             frame_index: 0,
         };
@@ -389,6 +393,27 @@ impl CircuitScopeApp {
                         }
                         if self.initial_analysis_mode.is_none() {
                             document.analysis.mode = AnalysisMode::RevisionLab;
+                        }
+                    }
+                    if let Some(path) = self.initial_datasheet.clone() {
+                        let reference = match &document.selected {
+                            Some(ItemRef::Footprint(index) | ItemRef::Pad(index, _)) => document
+                                .project
+                                .board
+                                .footprints
+                                .get(*index)
+                                .map(|footprint| footprint.reference.clone()),
+                            _ => document.analysis.power.selected_component.clone(),
+                        }
+                        .unwrap_or_else(|| "board".to_owned());
+                        document.analysis.power.selected_component = Some(reference.clone());
+                        if let Err(error) =
+                            document.analysis.datasheet.load_blocking(&reference, path)
+                        {
+                            launch_errors.push(error);
+                        }
+                        if self.initial_analysis_mode.is_none() {
+                            document.analysis.mode = AnalysisMode::Power;
                         }
                     }
                     if let Some(path) = self.initial_report.clone() {

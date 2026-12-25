@@ -48,7 +48,8 @@ solver or its file formats.
 
 This crate only invokes external tools; it does not link or vendor their
 libraries. KiTherm is GPL-3.0-or-later and SPARTA is AGPL-3.0 and remain
-runtime external dependencies.
+runtime external dependencies. Poppler `pdftotext` is an optional external
+document tool for local datasheet text and is also not linked or bundled.
 
 ### `cs-app` (`circuitscope` binary/library)
 
@@ -182,14 +183,16 @@ Policy:
 5. Keep the application usable without downloading optional solver/component
    data at runtime.
 
-## 5. Known external-tool dependencies (future, not bundled)
+## 5. Known external-tool dependencies (optional, not bundled)
 
-The planned simulation-phase loaders are optional and external:
+The external simulation/document tools are optional:
 
 - KiTherm / Gmsh / SPARTA / Elmer (thermal)
 - FastHenry2 / FasterCap (parasitics)
 - openEMS and/or Palace (electromagnetic)
+- Poppler `pdftotext` (local datasheet text; reference only)
 
 Their licenses, status and integration notes are in
-[SIMULATION_ENGINES.md](SIMULATION_ENGINES.md). None is required for 0.1.0,
-and none is installed or called by the current application.
+[SIMULATION_ENGINES.md](SIMULATION_ENGINES.md). None is required for 0.1.0.
+FastHenry and optional KiTherm are installed and integrated in this
+environment; FasterCap, openEMS, Palace and Elmer are not installed.

@@ -23,6 +23,7 @@
 | DC current distribution | First-party per-layer sheet-current finite-volume network, Jacobi-preconditioned CG, stackup/via barrels | Geometry-aware drop/loss current-density without an external field solver; explicitly DC |
 | Higher-fidelity thermal | Optional external KiTherm 0.3.0 + Gmsh + SPARTA/SciPy | Real 3D source/package thermal via an installed GPL/AGPL stack; not bundled or required |
 | Revision/report | First-party FNV-1a structural summary + Markdown renderer | Session revision comparison and report export with no new dependencies; explicitly summary-level |
+| Datasheet text | Optional Poppler `pdftotext`; first-party background/search state | Extracts selectable local PDF text as reference only; no OCR/provider/cache and no solver input |
 
 ## 2. Desktop framework evaluation
 
@@ -150,9 +151,10 @@ later if they mature. We do not copy or depend on their code today.
 
 Optional external tools observed/validated in the current environment (not
 linked or bundled): KiTherm v0.3.0 (GPL-3.0-or-later), Gmsh 4.15.2, SPARTA
-0.3.9 (AGPL-3.0), SciPy, KiCad `kicad-cli` 10.0.9 and FastHenry 3.0.1
+0.3.9 (AGPL-3.0), SciPy, KiCad `kicad-cli` 10.0.9, FastHenry 3.0.1
 (upstream license file absent; Nixpkgs labels it LGPL-2.0-only). Elmer,
-FasterCap and openEMS were not installed.
+FasterCap and openEMS were not installed. Poppler `pdftotext` 26.01.0 is used
+for local datasheet text and is not bundled.
 
 Font assets:
 

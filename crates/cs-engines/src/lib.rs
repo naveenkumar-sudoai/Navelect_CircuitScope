@@ -4,9 +4,13 @@
 //! types. They never fabricate solver output and always report tool versions,
 //! process failures, warnings and mapped assumptions.
 
+pub mod datasheet;
 pub mod fasthenry;
 pub mod kitherm;
 
+pub use datasheet::{
+    DatasheetEnvironment, DatasheetError, DatasheetText, extract_pdf_text, pdftotext_environment,
+};
 pub use fasthenry::{
     FastHenryEnvironment, FastHenryError, FastHenryLoopRequest, FastHenryLoopResult,
     fasthenry_environment, fasthenry_loop_deck, run_fasthenry_loop,

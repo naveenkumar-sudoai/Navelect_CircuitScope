@@ -130,6 +130,9 @@ cargo run --release -- board.kicad_pcb --view 3d --scene stack \
 - Revision/report changes must keep "not run" sections explicit, state the
   summary-level fingerprint/diff scope, and never imply persistence or
   sign-off. Report renderers need tests for both missing and solved analyses.
+- Datasheet extraction remains reference-only. Do not feed extracted text into
+  a solver without an explicit, provenance-tracked user-confirmation flow;
+  preserve missing-tool, OCR, truncation and search-limit behavior in tests.
 - Add small synthetic BOM/workbook/waveform fixtures for parser behavior.
   Provider/datasheet network work must be optional and provenance-preserving.
 - Keep the Power Analysis UI limitations text in sync with the implemented

@@ -28,9 +28,12 @@ Revision Lab compares the current board with a loaded baseline `.kicad_pcb`
 using a structural summary diff, and a Markdown engineering report captures
 the session's analyses. The Analyze tab now presents the six target
 workspaces while keeping Layers/Parts/Nets/Issues inspection.
-These are deliberately narrow models with explicit limits; datasheet content,
-general CFD/radiation/airflow/transient thermal, EM and parasitic analysis are
-not implemented.
+The Power workspace includes a component-scoped Datasheet reader that extracts
+selectable text from a local PDF through optional Poppler `pdftotext`; this is
+reference material and never feeds a solver.
+These are deliberately narrow models with explicit limits; online/provider
+datasheet content, general CFD/radiation/airflow/transient thermal, EM and
+parasitic analysis are not implemented.
 
 The Phase 1 foundation is usable. It is not a completed product.
 
@@ -181,7 +184,8 @@ The Phase 1 foundation is usable. It is not a completed product.
     buck-boost and synchronous buck/boost (high/low switches, switch nodes,
     inductors, input/output rails); component-mix hints remain the fallback
     when connectivity is absent or no supported stage is recognized;
-  - datasheet contents and provider lookups are still not fetched/parsed.
+  - online datasheet contents and provider lookups are not fetched; a local
+    user-selected PDF can be read as reference text in the datasheet reader.
 - Operating profiles:
   - five named session profiles; electrical fields start empty and are
     validated for finiteness, sign and duty range;
@@ -402,6 +406,30 @@ The Phase 1 foundation is usable. It is not a completed product.
     Integrity and Revision Lab;
   - Layers/Parts/Nets/Issues remain the board-inspection tabs.
 
+### Local datasheet reader
+
+- `cs-engines::datasheet`:
+  - probes Poppler `pdftotext` via `-v` and reports executable/version;
+  - runs `pdftotext -layout -enc UTF-8 -nopgbrk <pdf> -` on a regular file;
+  - returns tool/version, source path, extracted character count, elapsed
+    time, truncation flag, section-retained text and warnings;
+  - missing tool, missing file, nonzero exit and empty/image-only text are
+    explicit errors/warnings; OCR is not attempted.
+- `cs-app::datasheet_ui`:
+  - component-scoped reader in the Power workspace after component details;
+  - background extraction from the file dialog, blocking extraction for
+    CLI startup; stale/stop/error states are surfaced;
+  - inventory datasheet field, path, character counts, version, warnings and
+    in-text line search;
+  - the UI displays at most 16,000 chars at a time; the retained text is
+    capped at 400,000 chars to bound memory.
+- CLI `--datasheet <PDF>` loads a local PDF for the selected component (or
+  `power_component`/board fallback); the report includes a Datasheet reference
+  section with path, tool/version and counts, not the full text.
+- Extracted text is reference material only; no solver reads it. Online
+  provider lookup, persistent cache, OCR and automatic rating/parameter
+  extraction are not implemented.
+
 ### Platform/operations
 
 - Background import thread (UI is not blocked by parsing).
@@ -414,7 +442,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 130 tests
+cargo test --workspace --locked      # 137 tests
 ```
 
 Current count after the last additions:
@@ -427,14 +455,15 @@ Current count after the last additions:
   inventory, 3 power-stage recognition, 6 operating-point, 6 operating/loss,
   6 LTspice-waveform, 6 current-distribution, 3 RLC switching-ringing and 4
   revision summary/diff).
-- `cs-engines`: 7 tests (2 KiTherm adapter unit tests, 1 opt-in KiTherm run,
-  3 FastHenry adapter/deck/parser tests and 1 opt-in FastHenry loop run).
-- `cs-app` library tests: 35 (including current-startup mapping, PI selection/
+- `cs-engines`: 11 tests (2 KiTherm adapter unit tests, 1 opt-in KiTherm run,
+  3 FastHenry adapter/deck/parser tests, 1 opt-in FastHenry loop run and 4
+  pdftotext datasheet adapter cases).
+- `cs-app` library tests: 38 (including current-startup mapping, PI selection/
   request mapping, background current solve, RLC workspace responses, an
   opt-in background FastHenry run, report render/write, Revision Lab baseline
-  import and diff).
+  import and diff, and datasheet extraction state).
 - Binary/CLI tests: 11.
-- **Total: 130**. Optional external-board, external-power-board,
+- **Total: 137**. Optional external-board, external-power-board,
   external-KiTherm, external-current-board and FastHenry loop tests are
   included; they return early unless the matching environment variable is set.
 
@@ -491,6 +520,9 @@ Tests cover:
 - Report rendering: not-run labels, component inventory/table, solved
   thermal/current sections, explicit path write, Revision Lab blocking
   baseline comparison and background baseline import.
+- Datasheet adapter: version probe, missing-file rejection, selectable-text
+  extraction and character-boundary truncation; app state covers background
+  and blocking extraction and report rendering of a loaded reference.
 
 External-board smoke/regression checks (`CIRCUITSCOPE_REFERENCE_PCB`) were run
 against:
@@ -577,6 +609,10 @@ Real-board checks run through the application at this snapshot:
   board summary, 14-component inventory table, import findings, baseline diff,
   "not run" analysis sections and model limitations. Revision equality,
   component move/value change and added-net cases are unit-tested.
+- **Local datasheet, real SGP40 PDF:** `pdftotext` 26.01.0 extracted 53,458
+  selectable characters in 0.04 s for the selected U1, and the generated
+  report recorded the source path, version, counts and reference-only scope.
+  The PDF is read as reference text; no solver consumes it.
 
 Additional verification in the handoff environment:
 
@@ -586,7 +622,7 @@ Additional verification in the handoff environment:
   topology/operating-point, the optional KiTherm adapter, the DC
   current-distribution/Power Integrity slices and the FastHenry/RLC
   Switching & EM workspace plus Revision Lab/report export completed and was
-  installed to `~/.local`. `cargo test --workspace --locked` passed all 130
+  installed to `~/.local`. `cargo test --workspace --locked` passed all 137
   tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
@@ -603,7 +639,9 @@ Additional verification in the handoff environment:
   section and Power Integrity overlays for `/VCC` (J2→C1) and `GND` (J2→C1)
   at 0.1 A / 0.25 mm, the Switching & EM workspace, and Revision Lab with the
   fixture baseline, all with exit code 0. The installed binary also wrote an
-  end-to-end `--baseline ... --report ...` Markdown report.
+  end-to-end `--baseline ... --report ...` Markdown report and, with
+  `--datasheet`, extracted the real SGP40 PDF for U1 and recorded its
+  path/tool/counts in a report.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -784,6 +822,10 @@ compositing were exercised; performance on real GPUs is not benchmarked.
     state. HTML/PDF/CSV/JSON, report templates, saved profiles/runs and
     re-opening a report project are not implemented. The report is not a
     sign-off document.
+26. The datasheet reader extracts selectable text from a local PDF only. OCR,
+    network/provider retrieval, persistent caching and automatic rating or
+    parameter extraction are not implemented. Extracted text can be incomplete
+    or layout-distorted and is never consumed by a solver.
 
 ## Immediate next steps
 

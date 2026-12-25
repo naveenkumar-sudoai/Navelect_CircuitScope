@@ -8,7 +8,8 @@
 > component reconciliation/provenance and first-order component loss models with
 > LTspice CSV import. `cs-engines` invokes an installed KiTherm/Gmsh/solver
 > stack headlessly for 3D thermal trials and an installed FastHenry CLI for a
-> user-entered U-loop deck. This file remains the technical and licensing assessment for further
+> user-entered U-loop deck, plus optional `pdftotext` for local datasheet
+> reference text. This file remains the technical and licensing assessment for further
 > external engines, not legal advice. Re-check current upstream versions,
 > licenses and validation before shipping.
 
@@ -38,6 +39,7 @@
 | **KiThermal** (Fanefo) | Lightweight 2.5D finite-difference PCB thermal plugin; anisotropic layers, thermal vias, heatsink/TIM | MIT | Python KiCad plugin; desktop | Simple and reusable ideas; independent validation evidence not established in the reviewed repo | Evaluate algorithms/reference; do **not** present as validated thermal engine |
 | **KiPI** | DC power integrity, current density, via current, voltage drop, 3D view | GPL-3.0-or-later; **Triangle mesher dependency is not open source/commercial-use free** | Python KiCad 9/10 plugin; Windows-heavy; PySide6/VTK | Alpha, explicitly no accuracy assurances from author; mesh dependency/licence issue | Do **not** copy/bundle. Useful reference for workflow and current-density findings |
 | **FastHenry2** | 3D quasi-static inductance/resistance extraction | Upstream repo has no top-level licence file; Nixpkgs packages it as LGPL-2.0-only | C, Linux/Windows; CLI/input-deck | Runs headless; adapter builds a user-entered U-loop deck; board-copper/zone/port mapping missing | **Partial adapter integrated (external unbundled tool; license verification still required)** |
+| **Poppler `pdftotext`** | Selectable text extraction from local PDFs | GPL-2.0-or-later (Poppler) | CLI, Linux/Unix; installed in this environment | Version-probed; local PDF extraction validated; no OCR/provider/cache/auto-rating | **Reference-only local datasheet adapter integrated (external unbundled tool)** |
 | **FasterCap** | 2D/3D capacitance extraction | LGPL-2.1-or-later per repo README | C++, Linux/Windows CLI | Not installed in the target environment; same geometry preparation problem | Phase 5 candidate, not integrated |
 | **openEMS** | Full 3D FDTD EM field solver; graded meshes; time/frequency field dumps | GPL-3.0-or-later | C++, Linux/Windows, Python/Octave APIs | Not installed in the target environment; heavy setup/mesh and external-process packaging | Phase 6 candidate, not integrated |
 | **Palace** | Full-wave 3D FEM, eigenmode/frequency/time domain, capacitance/inductance extraction | Apache-2.0 | C++/MPI/HPC, Spack/containers | Powerful but heavy for a desktop default; GPU/MPI install burden | Later optional HPC engine |
@@ -363,9 +365,11 @@ U-loop extraction use installed external stacks:
   actual switch-node connectivity; component-mix hints remain the fallback.
   Ideal-CCM operating-point estimates feed empty loss-current fields, while
   operating profiles and first-order loss models feed a loss-to-thermal
-  action; LTspice text/CSV V×I assignment is supported. Datasheet content,
-  provider lookups, a persistent component DB, additional topologies and
-  advanced temperature-aware/ripple-aware models are not implemented.
+  action; LTspice text/CSV V×I assignment is supported. Local user-selected
+  PDF datasheet text can be read as reference material through optional
+  `pdftotext`, but online datasheet content, provider lookups, OCR, a
+  persistent component DB, additional topologies and advanced
+  temperature-aware/ripple-aware models are not implemented.
 - Most built-in UI/CLI analyses are main-thread computations with typed errors
   and readiness blockers; DC current distribution, FastHenry loop and KiTherm
   run on background threads with stale-input rejection, but without

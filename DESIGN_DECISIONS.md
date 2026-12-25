@@ -494,6 +494,33 @@ Baselines are not persisted, the comparison is structural/summary-level, and
 reports are Markdown-only and not sign-off. HTML/PDF/CSV/JSON, segment-level
 geometry/electrical diffs and cross-session baselines remain future work.
 
+## ADR-0022 — Local datasheet text extraction remains reference-only
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** The product needs datasheet handling without silently turning
+unverified PDF content into solver inputs, and without requiring network
+providers or API keys. A local PDF may contain ratings and conditions that the
+user must interpret, and scanned PDFs may have no selectable text. The
+external `pdftotext` tool is available on the development machine but is not
+part of the Rust build.
+
+**Decision:** Add `cs-engines::datasheet`, which probes Poppler `pdftotext` and
+extracts selectable text from a user-selected local PDF with tool/version,
+counts, timing, truncation and empty-text warnings. Expose it through a
+component-scoped Power workspace reader with background file-dialog extraction
+and a blocking `--datasheet` startup path. Include only the reference metadata
+(path, tool/version, counts) in the Markdown report, not the full text.
+Extracted text is never passed to a numerical solver; no OCR, provider lookup,
+persistent cache or automatic rating/parameter extraction is added.
+
+**Consequences:** Users can search local datasheet text without network
+dependencies or bundled PDF code. The reader is a reference viewer, not a
+part-selection or rating engine, and scanned/layout-heavy PDFs may extract
+poorly. Provider adapters, OCR, caching and datasheet-grounded operating-point
+models remain future work.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose
