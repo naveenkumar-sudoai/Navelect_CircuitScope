@@ -603,6 +603,8 @@ and the loss-to-thermal workflow in addition to the foundation tests. With Rust 
   context, constraints and next priorities.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — modules, data flow, coordinate
   conventions, rendering and extension points.
+- [AI tutor onboarding prompt](docs/AI_TUTOR_PROMPT.md) — copy-paste prompt for
+  another AI to teach CircuitScope use interactively.
 - [ROADMAP.md](ROADMAP.md) — phases and exit criteria.
 - [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) — what is done, what is not,
   verified tests and known issues.
