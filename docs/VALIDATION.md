@@ -1,6 +1,6 @@
 # Validation Log
 
-**Snapshot:** 2026-12-25 · v0.1.0 power-analysis, current-distribution, switching-loop, revision, local-datasheet and optional-AI preview<br>
+**Snapshot:** 2026-12-25 · v0.1.0 power-analysis, current-distribution, switching-loop, revision, local-datasheet, optional-AI and coupled-microstrip preview<br>
 **Environment:** Fedora Linux 44, Rust stable 1.101.0, `kicad-cli` 10.0.9,
 optional KiTherm v0.3.0 + Gmsh 4.15.2 + SPARTA 0.3.9 (GPU), FastHenry 3.0.1,
 Poppler `pdftotext` 26.01.0,
@@ -24,7 +24,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **147 tests passed, 0 failed**.
+Result at the snapshot: **155 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -45,7 +45,7 @@ Coverage by area:
   analytics/terminal handling (6 tests) plus RLC switching-ringing analytics
   (3 tests) and revision summary/diff cases (4 tests); the 14 signal tests
   include microstrip, stripline, fixture import, asymmetric-spacing and
-  reflection cases.
+  reflection cases, plus 6 coupled-microstrip modal/geometry cases.
 - `cs-app`: polygon-with-holes/islands, pad shapes/rotation, 2D hit-testing,
   2D bottom-view coordinate round-trip, 3D ray-AABB and projected picking,
   scene generation for board/stack, visibility switching, selection/net
@@ -56,7 +56,7 @@ Coverage by area:
   selection/request construction, background current solve and loss-to-thermal
   wiring, RLC workspace response tests and an opt-in background FastHenry
   run, report rendering/write, Revision Lab baseline import/diff and
-  datasheet extraction plus optional-AI review state (41 tests).
+  datasheet extraction, optional-AI review and coupling state (43 tests).
 - `cs-engines`: KiTherm duplicate-power/convention-boundary checks and opt-in
   real KiTherm run; FastHenry deck construction, `Zc.mat` parsing, invalid
   dimensions, the opt-in real U-loop run, and pdftotext probe/missing-file/
@@ -72,7 +72,7 @@ unset; the optional reference power-project test similarly uses
 `CIRCUITSCOPE_REFERENCE_POWER_BOARD`, the KiTherm test uses
 `CIRCUITSCOPE_KITHERM_TEST_BOARD`, the current-distribution test uses
 `CIRCUITSCOPE_CURRENT_TEST_BOARD`, and the FastHenry loop test uses
-`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 147 count.
+`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 155 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -299,6 +299,20 @@ The automated analysis checks are:
 - The step response remains ideal/lossless; conductor/dielectric loss,
   coupling and field-solver validation are not included.
 
+### Coupled microstrip modal extension
+
+- The Hammerstad–Jensen symmetric coupled-microstrip formulas were checked
+  against the published alumina example (`u = 1`, `g = 0.5`, εr = 10):
+  Z0e = 59.15 Ω, Z0o = 37.09 Ω, εeff,e = 7.284, εeff,o = 5.820.
+- A new 2-layer fixture (VCC victim / AGGR aggressor, 0.4 mm traces, 0.2 mm
+  parallel edge spacing, 1.51 mm / εr 4.5) imports and extracts the nearest
+  parallel pair. It reports Z0e = 169.93 Ω, Z0o = 55.61 Ω, k = 0.5069 and
+  about 10 mm of near-parallel overlap. Same-net, out-of-range and stripline-
+  pair rejection are tested; the report includes the modal result.
+- This is a modal coefficient, not a NEXT/FEXT voltage. Stripline coupling,
+  multi-aggressor analysis, dispersion and field-solver validation are not
+  included.
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -380,6 +394,9 @@ Checked states:
 - 4-layer stripline fixture in Signal Integrity: STRIPLINE badge, In1.Cu
   selection, Z0 43.3 Ω, effective εr 4.300, delay 0.0069 ns/mm and 100%
   reference coverage.
+- 2-layer coupled-pair fixture in Signal Integrity: VCC victim and AGGR
+  aggressor (selected via `--coupling-aggressor`), coupling section,
+  0.200 mm nearest parallel edge spacing and the modal read-outs.
 - 4-switch schematic inventory, netlist-backed topology evidence and power
   condition loading; SGP40 Power Analysis component/provenance detail, loss
   editor, waveform signal mapping, post-V×I loss table and the resulting
@@ -490,6 +507,9 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
 - the AI provider command field, review request, Run AI review and Clear
   buttons; command plumbing was exercised by state/engine tests rather than
   pointer clicks, and no model was available;
+- the SI aggressor/victim combo and Analyze coupling button; the startup
+  `--coupling-aggressor` path and engine/state tests exercised the underlying
+  extraction, not pointer selection;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);
@@ -537,8 +557,8 @@ some show external user projects. Do not publish those without permission.
   hardware measurements. Their analytical checks pass, but they are not fit
   for sign-off.
 - Stripline accuracy against an independent field solver, coplanar/lossy/
-  dispersive signal integrity, crosstalk, eye diagrams and multi-port
-  S-parameters.
+  dispersive signal integrity, NEXT/FEXT crosstalk, stripline and
+  multi-aggressor coupling, eye diagrams and multi-port S-parameters.
 - Full 3D/transient thermal, junction/package/case temperatures, current
   density, parasitic extraction and electromagnetic analysis.
 - KiTherm Elmer-solver selection, radiation/airflow/buoyancy/transient

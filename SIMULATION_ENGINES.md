@@ -355,10 +355,13 @@ U-loop extraction use installed external stacks:
   centered-stripline extraction from the stackup (microstrip is zero-thickness;
   stripline uses total reference separation and thickness-weighted εr;
   reference coverage checks) and an ideal lossless transmission-line step
-  response with source/load reflections and a finite-rise edge. Coplanar
-  coupling, conductor thickness/surface finish in microstrip, dispersion,
-  conductor/dielectric loss, branch/stub topology, crosstalk, eye diagrams and
-  full-wave extraction are not implemented.
+  response with source/load reflections and a finite-rise edge. A single
+  symmetric coupled-microstrip aggressor/victim pair gets a Hammerstad–Jensen
+  even/odd modal estimate from the nearest parallel edge spacing (coupling
+  coefficient, modal impedances, εeff and delays). NEXT/FEXT crosstalk voltages,
+  stripline/coplanar/multi-aggressor coupling, conductor thickness/surface
+  finish in microstrip, dispersion, conductor/dielectric loss, branch/stub
+  topology, eye diagrams and full-wave extraction are not implemented.
 - **Power project understanding and losses:** schematic symbols/properties, BOM
   CSV/TSV/XLSX rows and optional KiCad `kicad-cli` netlist connectivity are
   reconciled into a provenance-labelled component/net graph. Supported

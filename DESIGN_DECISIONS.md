@@ -576,6 +576,35 @@ homogeneous dielectric; asymmetric stackups are approximated and warned about.
 Conductor/dielectric loss, dispersion, coupling, crosstalk and full-wave
 validation remain absent.
 
+## ADR-0025 — Aggressor/victim coupling is a modal microstrip estimate, not a crosstalk voltage
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** Coupling is an explicit SI goal, but a NEXT/FEXT transient,
+multi-conductor field solution and eye diagram are much larger features. The
+board already carries track geometry and stackup data that can support a
+first-order symmetric coupled-microstrip modal estimate. Guaranteeing a
+crosstalk voltage would require termination, length, modal delay and
+multi-conductor assumptions that are not yet validated.
+
+**Decision:** Implement the Hammerstad–Jensen symmetric coupled-microstrip
+even/odd modal formulas. For one aggressor/victim pair on one outer microstrip
+layer, extract the nearest nearly-parallel edge spacing from track segments,
+compute Z0e/Z0o, the coupling coefficient, system/common/differential
+impedances and modal εeff/delays, and expose them in the SI workspace, report
+and `--coupling-aggressor` startup path. Require the victim/aggressor pair to
+be distinct, use the equal-width average and zero-thickness assumption, and
+show explicit warnings for partial reference coverage, asymmetric widths or
+out-of-range geometry. Do not compute a NEXT/FEXT voltage or accept stripline
+coupling in this slice. Validate against the published Hammerstad–Jensen
+alumina example (u=1, g=0.5, εr=10) and a real 2-layer fixture.
+
+**Consequences:** Users can screen proximity coupling and modal impedance
+without claiming crosstalk compliance. NEXT/FEXT voltages, stripline/coplanar
+and multi-aggressor coupling, dispersion, vias, nonuniform spacing and
+field-solver validation remain future work.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose

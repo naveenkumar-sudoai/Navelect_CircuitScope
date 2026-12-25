@@ -1,8 +1,8 @@
 //! Signal-integrity workspace UI and first-order transmission-line results.
 
 use circuitscope_analysis::{
-    LineKind, SignalError, SignalLine, StepResponse, Termination, extract_signal_line,
-    net_layer_lengths, simulate_step_response,
+    CoupledPairAnalysis, LineKind, SignalError, SignalLine, StepResponse, Termination,
+    analyze_coupled_microstrip, extract_signal_line, net_layer_lengths, simulate_step_response,
 };
 use circuitscope_core::{Board, ItemRef};
 use eframe::egui::{
@@ -21,6 +21,9 @@ pub struct SignalIntegrityState {
     pub termination: Termination,
     pub line: Option<SignalLine>,
     pub waveform: Option<StepResponse>,
+    pub coupling_aggressor: Option<String>,
+    pub coupling: Option<CoupledPairAnalysis>,
+    pub coupling_error: Option<String>,
     pub error: Option<String>,
     pub animation_time_ns: f64,
     pub playing: bool,
@@ -34,6 +37,9 @@ impl Default for SignalIntegrityState {
             termination: Termination::default(),
             line: None,
             waveform: None,
+            coupling_aggressor: None,
+            coupling: None,
+            coupling_error: None,
             error: None,
             animation_time_ns: 0.0,
             playing: false,
@@ -118,6 +124,55 @@ impl Document {
                 self.analysis.si.line = Some(line);
                 self.analysis.si.waveform = None;
                 self.analysis.si.error = Some(error.to_string());
+            }
+        }
+    }
+
+    /// Run the coupled-microstrip modal estimate using the selected net as
+    /// victim and `analysis.si.coupling_aggressor` as the aggressor.
+    pub fn run_signal_coupling_analysis(&mut self) -> Result<(), String> {
+        self.analysis.si.coupling = None;
+        self.analysis.si.coupling_error = None;
+        let Some(victim) = self.selected_net().map(str::to_owned) else {
+            let error = "Select a victim net before analyzing coupling.".to_owned();
+            self.analysis.si.coupling_error = Some(error.clone());
+            return Err(error);
+        };
+        let layers = net_layer_lengths(&self.project.board, &victim);
+        if layers.is_empty() {
+            let error = format!("Victim net `{victim}` has no routed copper tracks.");
+            self.analysis.si.coupling_error = Some(error.clone());
+            return Err(error);
+        }
+        let layer = self
+            .analysis
+            .si
+            .layer
+            .clone()
+            .filter(|layer| layers.iter().any(|(candidate, _)| candidate == layer))
+            .or_else(|| default_layer(&self.project.board, &victim));
+        let Some(layer) = layer else {
+            let error = "Select a signal layer before analyzing coupling.".to_owned();
+            self.analysis.si.coupling_error = Some(error.clone());
+            return Err(error);
+        };
+        let Some(aggressor) = self.analysis.si.coupling_aggressor.clone() else {
+            let error = "Select an aggressor net before analyzing coupling.".to_owned();
+            self.analysis.si.coupling_error = Some(error.clone());
+            return Err(error);
+        };
+        self.analysis.si.net = Some(victim.clone());
+        self.analysis.si.layer = Some(layer.clone());
+        match analyze_coupled_microstrip(&self.project.board, &victim, &aggressor, &layer) {
+            Ok(result) => {
+                self.analysis.si.coupling = Some(result);
+                self.analysis.si.coupling_error = None;
+                Ok(())
+            }
+            Err(error) => {
+                let error = error.to_string();
+                self.analysis.si.coupling_error = Some(error.clone());
+                Err(error)
             }
         }
     }
@@ -329,6 +384,7 @@ pub fn show(
                 line_result(ui, line);
             }
             waveform_section(ui, signal);
+            coupling_section(ui, board, signal);
 
             if let Some(line) = &signal.line {
                 ui.add_space(6.0);
@@ -394,6 +450,9 @@ fn default_layer(board: &Board, net: &str) -> Option<String> {
 fn clear_signal_outputs(signal: &mut SignalIntegrityState) {
     signal.line = None;
     signal.waveform = None;
+    signal.coupling_aggressor = None;
+    signal.coupling = None;
+    signal.coupling_error = None;
     signal.error = None;
     signal.animation_time_ns = 0.0;
     signal.playing = false;
@@ -529,6 +588,191 @@ fn line_result(ui: &mut Ui, line: &SignalLine) {
                 .font(FontId::new(10.0, egui::FontFamily::Proportional))
                 .color(theme::WARNING),
         );
+    }
+}
+
+fn coupling_section(ui: &mut Ui, board: &Board, signal: &mut SignalIntegrityState) {
+    let Some(victim) = signal.net.clone() else {
+        return;
+    };
+    let Some(layer) = signal.layer.clone() else {
+        return;
+    };
+    ui.add_space(8.0);
+    crate::widgets::hairline(ui);
+    ui.add_space(6.0);
+    section_label(ui, "aggressor / victim coupling");
+    ui.label(text_dim(
+        "First-order symmetric coupled-microstrip modal estimate from the nearest parallel edge spacing. It is not a NEXT/FEXT voltage, eye diagram or field-solver result.",
+        9.5,
+    ));
+    let mut candidates = board
+        .tracks
+        .iter()
+        .filter(|track| track.layer == layer)
+        .filter_map(|track| track.net.as_deref())
+        .filter(|net| *net != victim)
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    candidates.sort();
+    candidates.dedup();
+    if let Some(current) = signal.coupling_aggressor.as_deref()
+        && !candidates.iter().any(|candidate| candidate == current)
+    {
+        signal.coupling_aggressor = None;
+        signal.coupling = None;
+        signal.coupling_error = None;
+    }
+    if candidates.is_empty() {
+        ui.label(text_dim(
+            "No other net has tracks on this layer, so there is no aggressor candidate.",
+            9.6,
+        ));
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.label(text_dim("Aggressor net", 9.6));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let current = signal.coupling_aggressor.clone();
+            let mut next = None;
+            egui::ComboBox::from_id_salt("signal_coupling_aggressor")
+                .selected_text(current.as_deref().unwrap_or("Select aggressor"))
+                .show_ui(ui, |ui| {
+                    for candidate in &candidates {
+                        if ui
+                            .selectable_label(
+                                current.as_deref() == Some(candidate.as_str()),
+                                candidate,
+                            )
+                            .clicked()
+                        {
+                            next = Some(candidate.clone());
+                        }
+                    }
+                });
+            if let Some(next) = next
+                && signal.coupling_aggressor.as_deref() != Some(next.as_str())
+            {
+                signal.coupling_aggressor = Some(next);
+                signal.coupling = None;
+                signal.coupling_error = None;
+            }
+        });
+    });
+    let mut analyze = false;
+    if signal.coupling_aggressor.is_some() && secondary_button(ui, "Analyze coupling").clicked() {
+        analyze = true;
+    }
+    if analyze {
+        let Some(aggressor) = signal.coupling_aggressor.clone() else {
+            return;
+        };
+        match analyze_coupled_microstrip(board, &victim, &aggressor, &layer) {
+            Ok(result) => {
+                signal.coupling = Some(result);
+                signal.coupling_error = None;
+            }
+            Err(error) => {
+                signal.coupling = None;
+                signal.coupling_error = Some(error.to_string());
+            }
+        }
+    }
+    if let Some(error) = &signal.coupling_error {
+        ui.label(
+            RichText::new(error)
+                .font(FontId::new(9.8, egui::FontFamily::Proportional))
+                .color(theme::ERROR),
+        );
+    }
+    if let Some(result) = &signal.coupling {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!(
+                "{} (victim) ← {} (aggressor) on {}",
+                result.victim_net, result.aggressor_net, result.layer
+            ))
+            .font(FontId::new(10.0, theme::family_semibold()))
+            .color(theme::TEXT),
+        );
+        metric_row(ui, "Edge spacing", format!("{:.3} mm", result.spacing_mm));
+        metric_row(
+            ui,
+            "Parallel overlap",
+            format!("{:.2} mm", result.parallel_length_mm),
+        );
+        metric_row(
+            ui,
+            "Widths",
+            format!(
+                "victim {:.3} / aggressor {:.3} · model {:.3} mm",
+                result.victim_width_mm, result.aggressor_width_mm, result.width_mm
+            ),
+        );
+        metric_row(
+            ui,
+            "Z0 even (per line)",
+            format!("{:.2} Ω", result.parameters.z0_even_ohm),
+        );
+        metric_row(
+            ui,
+            "Z0 odd (per line)",
+            format!("{:.2} Ω", result.parameters.z0_odd_ohm),
+        );
+        metric_row(
+            ui,
+            "Coupling k",
+            format!("{:.4}", result.parameters.coupling_coefficient),
+        );
+        metric_row(
+            ui,
+            "System Z0",
+            format!("{:.2} Ω", result.parameters.system_impedance_ohm),
+        );
+        metric_row(
+            ui,
+            "Common-mode Z",
+            format!("{:.2} Ω", result.parameters.common_mode_impedance_ohm),
+        );
+        metric_row(
+            ui,
+            "Differential Z",
+            format!("{:.2} Ω", result.parameters.differential_impedance_ohm),
+        );
+        metric_row(
+            ui,
+            "εeff even / odd",
+            format!(
+                "{:.3} / {:.3}",
+                result.parameters.eps_eff_even, result.parameters.eps_eff_odd
+            ),
+        );
+        metric_row(
+            ui,
+            "Modal delay even / odd",
+            format!(
+                "{:.4} / {:.4} ns/mm",
+                result.parameters.even_delay_ns_per_mm, result.parameters.odd_delay_ns_per_mm
+            ),
+        );
+        ui.label(text_dim(
+            "k = (Z0e − Z0o)/(Z0e + Z0o) is a modal coupling coefficient, not a crosstalk voltage. Both traces are assumed equal-width, parallel, zero-thickness and referenced to the same plane.",
+            9.2,
+        ));
+        for warning in &result.warnings {
+            ui.label(
+                RichText::new(format!("• {warning}"))
+                    .font(FontId::new(9.6, egui::FontFamily::Proportional))
+                    .color(theme::WARNING),
+            );
+        }
+        egui::CollapsingHeader::new("Coupled-line assumptions")
+            .default_open(false)
+            .show(ui, |ui| {
+                for assumption in &result.assumptions {
+                    ui.label(text_dim(format!("• {assumption}"), 9.4));
+                }
+            });
     }
 }
 
@@ -839,6 +1083,27 @@ mod tests {
         assert!(signal.waveform.is_some());
         assert!(!signal.playing);
         assert!(line.reference_coverage > 0.999);
+    }
+
+    #[test]
+    fn coupling_analysis_runs_for_a_selected_victim_and_aggressor() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/board_coupled_pair.kicad_pcb");
+        let project = circuitscope_kicad::import_project(path).unwrap();
+        let mut document = Document::new(project);
+        document.select(Some(ItemRef::Net("VCC".to_owned())));
+        document.analysis.si.coupling_aggressor = Some("AGGR".to_owned());
+        document.run_signal_coupling_analysis().unwrap();
+        let coupling = document
+            .analysis
+            .si
+            .coupling
+            .as_ref()
+            .expect("coupled analysis");
+        assert!((coupling.spacing_mm - 0.2).abs() < 1.0e-9);
+        assert!(coupling.parameters.coupling_coefficient > 0.0);
+        assert_eq!(document.analysis.si.net.as_deref(), Some("VCC"));
+        assert_eq!(document.analysis.si.layer.as_deref(), Some("F.Cu"));
     }
 
     #[test]

@@ -904,6 +904,59 @@ fn signal_integrity_section(out: &mut String, analysis: &AnalysisState) {
     } else {
         let _ = writeln!(out, "- Step response: not run");
     }
+    if let Some(coupling) = &si.coupling {
+        let _ = writeln!(
+            out,
+            "\n### Coupled microstrip modal estimate\n\n- Pair: victim {} ← aggressor {} on {}\n- Geometry: nearest parallel edge spacing {:.3} mm, nearest overlap {:.2} mm, total near-parallel victim overlap {:.2} mm; widths victim {:.3} / aggressor {:.3} / model {:.3} mm",
+            coupling.victim_net,
+            coupling.aggressor_net,
+            coupling.layer,
+            coupling.spacing_mm,
+            coupling.nearest_overlap_mm,
+            coupling.parallel_length_mm,
+            coupling.victim_width_mm,
+            coupling.aggressor_width_mm,
+            coupling.width_mm
+        );
+        let _ = writeln!(
+            out,
+            "- Modes: Z0e {:.2} Ω, Z0o {:.2} Ω, k {:.4}, system Z0 {:.2} Ω, common-mode Z {:.2} Ω, differential Z {:.2} Ω",
+            coupling.parameters.z0_even_ohm,
+            coupling.parameters.z0_odd_ohm,
+            coupling.parameters.coupling_coefficient,
+            coupling.parameters.system_impedance_ohm,
+            coupling.parameters.common_mode_impedance_ohm,
+            coupling.parameters.differential_impedance_ohm
+        );
+        let _ = writeln!(
+            out,
+            "- Modal εeff even/odd {:.3} / {:.3}; delay {:.4} / {:.4} ns/mm; reference coverage victim {:.1}% / aggressor {:.1}%",
+            coupling.parameters.eps_eff_even,
+            coupling.parameters.eps_eff_odd,
+            coupling.parameters.even_delay_ns_per_mm,
+            coupling.parameters.odd_delay_ns_per_mm,
+            coupling.victim_reference_coverage * 100.0,
+            coupling.aggressor_reference_coverage * 100.0
+        );
+        let _ = writeln!(
+            out,
+            "- The coupling coefficient is a modal parameter, not a NEXT/FEXT voltage."
+        );
+        for warning in &coupling.warnings {
+            let _ = writeln!(out, "- Warning: {warning}");
+        }
+        for assumption in &coupling.assumptions {
+            let _ = writeln!(out, "- Assumption: {assumption}");
+        }
+    } else {
+        let _ = writeln!(
+            out,
+            "- Coupled microstrip modal estimate: not run (or unavailable)"
+        );
+    }
+    if let Some(error) = &si.coupling_error {
+        let _ = writeln!(out, "- Coupling error: {error}");
+    }
     if let Some(error) = &si.error {
         let _ = writeln!(out, "- Error: {error}");
     }
@@ -917,7 +970,7 @@ fn limitations_section(out: &mut String, board: &Board, analysis: &AnalysisState
         "KiTherm results are an external 3D board/package model with its own material/mesh assumptions; they are not a datasheet junction-temperature guarantee.",
         "The DC current distribution is a steady-state sheet-current model; it omits skin/proximity effects, inductance, transients, component pins/solder, contact resistance, drill-hole removal and thermal feedback.",
         "FastHenry is a user-entered U-loop model rather than an actual board copper extraction; the loop and RLC results are not a full switching-device or EM simulation.",
-        "Signal integrity is a first-order microstrip or centered-stripline model plus an ideal lossless transmission-line step response; dielectric/conductor losses, coupling and full-wave effects are not included.",
+        "Signal integrity is a first-order microstrip or centered-stripline model plus an ideal lossless transmission-line step response and a symmetric coupled-microstrip modal estimate; dielectric/conductor losses, NEXT/FEXT crosstalk, stripline coupling and full-wave effects are not included.",
         "Component losses are first-order models requiring user/imported data; operating profiles and analyses are session-only.",
         "Datasheet text is local PDF reference extraction via optional pdftotext; OCR, provider lookup and automatic rating extraction are not implemented.",
         "The report compares a structural summary, not a segment-by-segment geometry diff; the FNV-1a fingerprint is not cryptographic.",
@@ -1079,5 +1132,26 @@ mod tests {
         analysis.assistant.output = Some("AI_ONLY_SENTINEL_NOT_A_RESULT".to_owned());
         let report = render_markdown(&project.board, &analysis);
         assert!(!report.contains("AI_ONLY_SENTINEL_NOT_A_RESULT"));
+    }
+
+    #[test]
+    fn includes_a_coupled_microstrip_modal_result() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/board_coupled_pair.kicad_pcb");
+        let project = circuitscope_kicad::import_project(path).unwrap();
+        let mut analysis = AnalysisState::new(&project);
+        let coupling = circuitscope_analysis::analyze_coupled_microstrip(
+            &project.board,
+            "VCC",
+            "AGGR",
+            "F.Cu",
+        )
+        .unwrap();
+        analysis.si.coupling_aggressor = Some("AGGR".to_owned());
+        analysis.si.coupling = Some(coupling);
+        let report = render_markdown(&project.board, &analysis);
+        assert!(report.contains("Coupled microstrip modal estimate"));
+        assert!(report.contains("Z0e"));
+        assert!(report.contains("not a NEXT/FEXT voltage"));
     }
 }

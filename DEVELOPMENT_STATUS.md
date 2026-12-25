@@ -11,7 +11,7 @@ The repository contains a working native Rust application that imports real
 KiCad boards, schematics and BOM tables, validates structural data, and lets a
 user inspect the actual board interactively in 2D and 3D. The current analysis
 slice adds an own steady-state board-plane thermal solver, a first-order
-microstrip/stripline signal-integrity model, automatic component inventory with
+microstrip/stripline and coupled-microstrip signal-integrity model, automatic component inventory with
 provenance, operating profiles, first-order component loss models, LTspice
 waveform import and a loss-to-thermal workflow. KiCad schematic connectivity is
 now extracted through `kicad-cli`, component pin/net data is attached to the
@@ -154,13 +154,20 @@ The Phase 1 foundation is usable. It is not a completed product.
     per-position voltage reads;
   - explicit flags for partial reference-plane coverage, multiple trace widths
     and ignored conductor thickness.
+  - symmetric coupled-microstrip even/odd modal estimate for one
+    aggressor/victim pair on an outer microstrip layer: nearest parallel edge
+    spacing from track geometry, Z0e/Z0o, coupling coefficient, system/common/
+    differential impedance, modal εeff and delays. It is microstrip-only,
+    equal-width/zero-thickness and **not** a NEXT/FEXT voltage or field-solver
+    result.
 - Analysis UI:
   - Analyze tab with six named analysis workspaces;
   - selected-part heat source entry, source filtering and conditions;
   - selected-net/layer choice, termination inputs, result metrics, warnings,
-    assumptions and interactive waveform playback;
-  - CLI startup options for analysis mode, thermal solve, signal analysis and
-    an initial LTspice waveform.
+    assumptions, interactive waveform playback and an aggressor/victim
+    coupling section;
+  - CLI startup options for analysis mode, thermal solve, signal analysis,
+    coupled aggressor, baseline/report, datasheet and AI command.
 - Guardrails:
   - results are computed from imported geometry, never fabricated or loaded
     from a decorative data set;
@@ -377,7 +384,9 @@ The Phase 1 foundation is usable. It is not a completed product.
     component bodies and ports) is not implemented;
   - FasterCap and openEMS are absent from this environment, and FasterCap/Elmer
     were not built from source. Elmer remains optional/absent for KiTherm;
-  - aggressor/victim coupling and full-wave EM are not implemented.
+  - NEXT/FEXT and stripline/multi-aggressor coupling and full-wave EM are not
+    implemented; the separate first-order microstrip modal estimate is not a
+    FastHenry or full-wave result.
 
 ### Revision Lab and engineering reports
 
@@ -472,7 +481,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 147 tests
+cargo test --workspace --locked      # 155 tests
 ```
 
 Current count after the last additions:
@@ -481,19 +490,20 @@ Current count after the last additions:
 - `cs-kicad` unit tests: 14 (including schematic/BOM/CSV/XLSX and netlist
   export/parser/root resolution); deterministic
   integration tests: 6.
-- `cs-analysis`: 55 tests (4 thermal, 14 signal-integrity/geometry, 3 component
+- `cs-analysis`: 61 tests (4 thermal, 14 signal-integrity/geometry, 3 component
   inventory, 3 power-stage recognition, 6 operating-point, 6 operating/loss,
   6 LTspice-waveform, 6 current-distribution, 3 RLC switching-ringing and 4
-  revision summary/diff).
+  revision summary/diff plus 6 coupled-microstrip modal/geometry).
 - `cs-engines`: 14 tests (2 KiTherm adapter unit tests, 1 opt-in KiTherm run,
   3 FastHenry adapter/deck/parser tests, 1 opt-in FastHenry loop run, 4
   pdftotext datasheet adapter cases and 3 AI-command adapter cases).
-- `cs-app` library tests: 41 (including current-startup mapping, PI selection/
+- `cs-app` library tests: 43 (including current-startup mapping, PI selection/
   request mapping, background current solve, RLC workspace responses, an
   opt-in background FastHenry run, report render/write, Revision Lab baseline
-  import and diff, datasheet extraction state and optional-AI review state).
+  import and diff, datasheet extraction state, optional-AI review state and
+  coupling state/startup).
 - Binary/CLI tests: 11.
-- **Total: 147**. Optional external-board, external-power-board,
+- **Total: 155**. Optional external-board, external-power-board,
   external-KiTherm, external-current-board and FastHenry loop tests are
   included; they return early unless the matching environment variable is set.
 
@@ -520,6 +530,9 @@ Tests cover:
   from a real 4-layer fixture, asymmetric-stripline warning,
   reflection-waveform analytic cases, short-line rejection, stackup extraction
   and partial reference-plane warning;
+- coupled-microstrip Hammerstad–Jensen example (u=1, g=0.5, εr=10), real
+  coupled-pair fixture import/spacing extraction, same-net and
+  unsupported-stripline-pair rejection, report rendering and startup state;
 - selected-net resolution and app-level signal-analysis wiring;
 - component inventory merging/provenance/conflicts, classification confidence,
   duplicate board references, pin/net attachment and topology-hint fallback;
@@ -596,6 +609,12 @@ Real-board checks run through the application at this snapshot:
   0.0175 mm signal copper, εr = 4.3) extracts as `Stripline`, `Z0 = 43.325 Ω`,
   εeff = 4.300, delay 0.0069 ns/mm, with 100% reference coverage. Asymmetric
   spacing is unit-tested and warned about.
+- **Coupled microstrip modal estimate:** the Hammerstad–Jensen alumina example
+  (u=1, g=0.5, εr=10) gives Z0e = 59.15 Ω, Z0o = 37.09 Ω, εeff,e = 7.284 and
+  εeff,o = 5.820. The coupled-pair fixture (VCC victim / AGGR aggressor,
+  0.4 mm traces, 0.2 mm parallel edge spacing, 1.51 mm / εr 4.5) extracts
+  k = 0.5069 and Z0e/Z0o ≈ 169.93/55.61 Ω. This is a modal estimate; no
+  NEXT/FEXT voltage is computed or claimed.
 - **Power project understanding, 4-switch buck-boost schematic plus the
   provided XLSX BOM:** the four populated `.kicad_sch` files yield 168
   schematic components. With the BOM placed alongside the project for the
@@ -667,8 +686,9 @@ Additional verification in the handoff environment:
   topology/operating-point, the optional KiTherm adapter, the DC
   current-distribution/Power Integrity slices and the FastHenry/RLC
   Switching & EM workspace, Revision Lab/report export, local datasheet
-  reader, optional AI assistant and stripline SI completed and was installed
-  to `~/.local`. `cargo test --workspace --locked` passed all 147
+  reader, optional AI assistant, stripline SI and coupled-microstrip modal
+  analysis completed and was installed to `~/.local`.
+  `cargo test --workspace --locked` passed all 155
   tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
@@ -690,7 +710,10 @@ Additional verification in the handoff environment:
   path/tool/counts in a report. The installed Revision Lab screenshot shows
   the optional AI assistant section off by default; no AI command was run.
   The installed SI workspace also rendered the 4-layer stripline fixture
-  (`STRIPLINE`, In1.Cu, 43.325 Ω, 100% reference coverage).
+  (`STRIPLINE`, In1.Cu, 43.325 Ω, 100% reference coverage). The installed
+  coupled-pair fixture run selected VCC/AGGR via `--coupling-aggressor`,
+  reported 0.200 mm spacing and wrote the modal Z0e/Z0o/k results into the
+  report.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -725,6 +748,10 @@ captured for:
   waveform after starting playback;
 - 4-layer stripline fixture in the Signal Integrity workspace: STRIPLINE badge,
   In1.Cu selection, Z0 43.3 Ω, 100% reference coverage and εr 4.300;
+- 2-layer coupled-pair fixture in Signal Integrity: VCC victim and AGGR
+  aggressor selected by `--coupling-aggressor`, showing the coupling section
+  and 0.200 mm nearest parallel edge spacing (the acceptance was started from
+  the CLI path rather than pointer clicks);
 - Power analysis: four-switch schematic inventory, SGP40 component/provenance
   detail, loss editor, LTspice waveform mapping, V×I assignment and the
   resulting Thermal solve;
@@ -788,8 +815,10 @@ compositing were exercised; performance on real GPUs is not benchmarked.
   openEMS integration and aggressor/victim coupling. The FastHenry user U-loop
   adapter, RLC ringing model and Switching & EM panel are integrated
   separately; Elmer is absent/optional for KiTherm.
-- Coplanar coupling, conductor/dielectric loss, dispersion, crosstalk, eye
-  diagrams and loss-aware/biased SI; inner-layer stripline is now integrated.
+- NEXT/FEXT crosstalk voltages, stripline/coplanar coupling, conductor/
+  dielectric loss, dispersion, eye diagrams and loss-aware/biased SI; inner
+  stripline and a single symmetric microstrip modal coupling estimate are
+  integrated.
 - Result caches and persistence of profiles/loss entries/analysis runs;
   HTML/PDF/CSV/JSON report formats beyond the Markdown engineering report.
 - STEP/VRML/glTF loading.
@@ -891,6 +920,12 @@ compositing were exercised; performance on real GPUs is not benchmarked.
     provider-specific endpoint/key management and no guarantee that a
     third-party command follows the prompt rules. AI text is excluded from
     reports and never consumed by a solver.
+28. Coupled microstrip is a single symmetric aggressor/victim pair on one
+    outer microstrip layer. It uses the nearest nearly-parallel edge spacing
+    (5° angle tolerance, ≥0.25 mm overlap), an equal-width average and
+    zero-thickness strips; NEXT/FEXT voltages, stripline coupling, multiple
+    aggressors, dispersion, vias, nonuniform spacing and field-solver
+    validation are not included.
 
 ## Immediate next steps
 
@@ -907,9 +942,9 @@ compositing were exercised; performance on real GPUs is not benchmarked.
    KiTherm workspaces, then extend to Elmer/sweeps and other external engines.
 6. Extend the analysis slice: temperature-dependent losses, package/via thermal
    paths, transient cases, AC/skin-effect and multi-terminal current
-   distribution, loss-aware/coupled signal integrity, then board-copper
-   FastHenry extraction, aggressor/victim coupling, FasterCap and openEMS
-   adapters.
+   distribution, loss-aware signal integrity, NEXT/FEXT and stripline/
+   multi-aggressor coupling, then board-copper FastHenry extraction, FasterCap
+   and openEMS adapters.
 7. Extend the now-integrated optional AI assistant with datasheet-grounded
    prompts, user-confirmed missing-parameter suggestions and provider setup
    only under the no-numerical-authority rule. Continue online datasheet

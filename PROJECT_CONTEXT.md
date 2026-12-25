@@ -56,6 +56,9 @@ Implemented and verified in 0.1.0:
   - first-order outer-layer microstrip or inner-layer centered-stripline
     signal-integrity extraction (`Z0`/effective εr/delay) and an ideal
     lossless step/reflection waveform with animated playback.
+  - symmetric coupled-microstrip even/odd modal estimate for one
+    aggressor/victim pair on an outer microstrip layer (nearest parallel edge
+    spacing, coupling coefficient, modal εeff/delays); not a NEXT/FEXT voltage.
 - Power project understanding and loss slice:
   - component inventory merging board footprints, schematic symbols and BOM
     rows with field-level provenance, conflicts, missing fields and
@@ -100,7 +103,8 @@ Implemented and verified in 0.1.0:
   - new Switch workspace with engine check/background run, FastHenry R/L and
     RLC inputs/results; current mode selector uses compact wrapped buttons;
   - limits: loop not mapped from board copper; no component bodies/zones;
-  FasterCap/openEMS/Elmer not integrated; coupling and full-wave EM absent.
+  FasterCap/openEMS/Elmer not integrated; full-wave EM and coupling beyond
+  the separate first-order microstrip modal estimate are absent.
 - Revision/report slice:
   - `cs-analysis::revision` canonical board summary + FNV-1a fingerprint +
     component/net/stackup/metadata/count diff;
@@ -145,8 +149,8 @@ Implemented and verified in 0.1.0:
   modeling. Optional KiTherm 3D steady-state source/package runs with fixed
   top/bottom convection are integrated; KiTherm is external.
 - AC/skin-effect/transient current density, board-copper FastHenry extraction,
-  FasterCap capacitance, openEMS, aggressor/victim coupling and
-  three-dimensional current-density rendering; the DC sheet-current engine,
+  FasterCap capacitance, openEMS, NEXT/FEXT crosstalk, stripline/multi-aggressor
+  coupling and three-dimensional current-density rendering; the DC sheet-current engine,
   user-entered FastHenry U-loop/RLC tooling and one-layer 2D overlay are
   integrated.
 - Loss-aware/coupled/multi-port signal integrity, crosstalk, eye diagrams and
@@ -300,8 +304,9 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
   the first-party physics models and core inspection need no external solver
   binary or network service. Optional higher-fidelity thermal runs go through
   `cs-engines` and an installed KiTherm/Gmsh/solver stack; a user-entered
-  FastHenry U-loop adapter is also in `cs-engines`. FasterCap/openEMS, coupling
-  and other 3D/field solvers remain future adapters.
+  FastHenry U-loop adapter is also in `cs-engines`. FasterCap/openEMS,
+  NEXT/FEXT/stripline coupling and other 3D/field solvers remain future
+  adapters.
 - **rfd** for native open dialogs, **image** for PNG screenshots/icon decode.
 - Direct S-expression file reading rather than requiring running KiCad or its
   Python IPC API. KiCad 9/10 IPC only talks to a running GUI; headless IPC
@@ -364,7 +369,7 @@ hardware performance has not been benchmarked.
 Verification tooling (`rustfmt` 1.12.0 and Clippy 0.1.101) is installed in an
 isolated rustup toolchain because it was not present in the system Rust
 installation. `cargo fmt --check`, Clippy with `-D warnings`, and the
-147-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
+155-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
 at `~/.local/bin/fasthenry`; Poppler `pdftotext` 26.01.0 is installed for
 local datasheet text. `ollama` is installed but has no local model/server, so
 no actual AI model response was validated. FasterCap, openEMS and Elmer are
@@ -407,7 +412,8 @@ verification.
   one sink, and only a selectable-layer 2D current-density overlay exists.
 - FastHenry integration is limited to a user-entered U-loop; board copper,
   zones, component bodies and real ports are not mapped. FasterCap/openEMS are
-  absent and no coupling/full-wave EM exists. The RLC model is lumped with
+  absent and no full-wave EM exists; the separate first-order microstrip modal
+  coupling estimate is not a NEXT/FEXT voltage. The RLC model is lumped with
   user-supplied capacitance and zero initial conditions. FastHenry's
   redistribution license remains unresolved and it stays external.
 - No saved analysis runs or project files. The Markdown report is assembled
@@ -462,7 +468,7 @@ verification.
    temperature-dependent loss models and transient/package paths; extend the
    now-integrated KiTherm adapter with cancellation, retained workspaces,
    Elmer/sweep selection and validation cases; then board-copper FastHenry
-   extraction, aggressor/victim coupling, loss-aware/coupled
+   extraction, NEXT/FEXT and stripline/multi-aggressor coupling, loss-aware
    signal integrity and AC/skin-effect current.
 4. After that, FasterCap/openEMS adapters, provider-specific AI setup and
    datasheet-grounded prompts, additional report formats

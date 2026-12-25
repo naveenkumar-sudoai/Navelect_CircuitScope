@@ -181,6 +181,10 @@ Implemented:
 - selected-net inner-layer centered-stripline extraction using nearest copper
   references above/below, total reference separation, thickness-weighted εr,
   asymmetric-spacing warnings and a real 4-layer fixture;
+- symmetric coupled-microstrip even/odd modal estimate for one
+  aggressor/victim pair on an outer layer, using the nearest nearly-parallel
+  edge spacing; Z0e/Z0o, coupling coefficient and modal εeff/delays with a
+  coupled-pair fixture and published-example validation;
 - zero-thickness microstrip `Z0`, effective permittivity, delay and explicit
   unsupported-geometry errors;
 - ideal lossless transmission-line step response with source/load impedance,
@@ -194,9 +198,10 @@ Still to do:
 
 - mixed/asymmetric stackup handling beyond the current centered-stripline
   approximation;
-- coplanar coupling, conductor thickness, solder mask, dispersion, conductor/
-  dielectric loss, branch/stub topology and frequency-domain S-parameters;
-- crosstalk, eye diagrams and any full-wave/EM cross-check;
+- coplanar/stripline/multi-aggressor coupling, conductor thickness, solder
+  mask, dispersion, conductor/dielectric loss, branch/stub topology and
+  frequency-domain S-parameters;
+- NEXT/FEXT crosstalk voltages, eye diagrams and any full-wave/EM cross-check;
 - device/circuit-derived source/load/rise-time inputs instead of illustrative
   defaults.
 
@@ -258,7 +263,7 @@ Still to do:
 
 ## Phase 6 — Electromagnetic and switching analysis
 
-**Status: Partial — lumped RLC ringing implemented; coupling and full-wave EM not implemented**
+**Status: Partial — lumped RLC ringing implemented; NEXT/FEXT and stripline/multi-aggressor coupling and full-wave EM not implemented (a first-order microstrip modal estimate is available in the SI workspace)**
 
 Implemented:
 
@@ -267,7 +272,9 @@ Implemented:
 
 Still to do:
 
-- aggressor/victim coupling, field overlays and frequency-domain sweeps;
+- NEXT/FEXT and stripline/multi-aggressor coupling, field overlays and
+  frequency-domain sweeps (a first-order microstrip modal estimate is
+  integrated in the SI workspace);
 - openEMS evaluation/integration and alternative FDTD/FEM candidates; openEMS
   and Palace are candidates, kicad-em-fdtd is a watch item;
 - clearly distinguish the DC sheet-current density and quasi-static FastHenry
@@ -339,8 +346,8 @@ remain fully functional without it.
 6. Extend the analysis slice: temperature-dependent loss models, vertical/
    package thermal paths and transient cases; loss-aware/coupled signal
    integrity; AC/skin-effect current distribution; board-
-   copper FastHenry extraction, aggressor/victim coupling and FasterCap/openEMS
-   through validated adapters.
+   copper FastHenry extraction, NEXT/FEXT and stripline/multi-aggressor
+   coupling, and FasterCap/openEMS through validated adapters.
 7. Extend the now-integrated optional AI assistant with provider-specific setup
    and actual model validation; add HTML/PDF/CSV/JSON report formats and
    cross-session revision baselines.

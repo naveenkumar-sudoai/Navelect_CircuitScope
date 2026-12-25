@@ -6,6 +6,7 @@
 //! Nothing here invents missing physical inputs.
 
 pub mod components;
+pub mod coupling;
 pub mod current;
 pub mod operating_point;
 pub mod power;
@@ -18,6 +19,10 @@ pub mod thermal;
 pub use components::{
     ComponentClass, ComponentConnection, ComponentInventory, ComponentRecord, Confidence,
     DataSource, InventoryStats, ProvenancedText, TopologyHypothesis, build_component_inventory,
+};
+pub use coupling::{
+    CoupledMicrostripParameters, CoupledPairAnalysis, CouplingError, analyze_coupled_microstrip,
+    coupled_microstrip_parameters,
 };
 pub use current::{
     CurrentAssessment, CurrentError, CurrentPadOption, CurrentRequest, CurrentResult,

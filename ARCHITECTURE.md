@@ -3,8 +3,7 @@
 > Status: implemented foundation plus the first first-order analysis and
 > power-understanding slices (0.1.0). `cs-analysis` contains the board-plane
 > thermal solver, per-layer DC current distribution, first-order
-> microstrip/stripline
-> signal integrity, component
+> microstrip/stripline and coupled-microstrip signal integrity, component
 > reconciliation/classification, KiCad-netlist topology recognition,
 > ideal-CCM operating-point estimation, loss models and LTspice waveform
 > normalization plus board revision summaries/diffs. An optional
@@ -42,7 +41,7 @@ tested without starting a window.
   └──────────────────────────────┬────────────────────────────────┘
                                  │
                                  ├──────────────► cs-analysis
-                                 │               thermal + microstrip/stripline SI + DC current
+                                 │               thermal + microstrip/stripline/coupled SI + DC current
                                  │               + connectivity/topology/loss/RLC/revision engines
                                  │               (no UI, first-party models)
                                  │
@@ -214,6 +213,12 @@ The current slice contains:
   finite-rise step, source/load reflection coefficients and sampled
   source/load waveforms. Exposes `SignalLine`, `Termination`, `StepResponse`
   and `SignalError`.
+- `coupling` — symmetric coupled-microstrip even/odd modal analysis using the
+  Hammerstad–Jensen static formulas. Extracts the nearest nearly-parallel
+  aggressor/victim edge spacing from track geometry on one outer microstrip
+  layer and reports Z0e/Z0o, coupling coefficient, system/common/differential
+  impedance and modal εeff/delays. It is not a NEXT/FEXT voltage, stripline
+  coupling, multi-aggressor or field-solver model.
 - `components` — reconciles board footprints, schematic symbols and BOM rows
   by reference. It records provenance for identity fields, flags conflicts and
   missing fields, classifies components from reference/metadata heuristics and
@@ -235,9 +240,10 @@ The current slice contains:
 
 The crate returns structured results and explanations; `cs-app` owns the
 analysis workspace state, overlays, waveform playback and loss editor.
-Unsupported models (junction/case thermal paths, CFD/radiation, lossy or
-coupled lines, schematic net extraction, provider datasheet content
-extraction) are rejected or documented rather than silently
+Unsupported models (junction/case thermal paths, CFD/radiation, lossy lines,
+NEXT/FEXT, stripline/multi-aggressor coupling, schematic net extraction,
+provider datasheet content extraction) are rejected or documented rather than
+silently
 approximated.
 
 ### `crates/cs-engines`
@@ -284,7 +290,7 @@ Application modules:
 | `datasheet_ui.rs` | Component-scoped local PDF datasheet reader: background/blocking pdftotext extraction, searchable reference text and explicit extraction/tool provenance |
 | `assistant_ui.rs` | Off-by-default optional AI command controls, report-context review dispatch, timeout/error display and advisory output labeling |
 | `report.rs` | Markdown engineering report renderer and explicit-path export for the current session |
-| `signal_ui.rs` | Selected-net signal state, microstrip/stripline extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
+| `signal_ui.rs` | Selected-net signal state, microstrip/stripline extraction dispatch, result panel, waveform playback/plots, aggressor/victim modal coupling section and impedance-input formatting |
 | `power_ui.rs` | Power project-summary/netlist counts, connectivity-backed topology evidence, component/provenance/pin-net inspection, operating profiles/operating-point estimate, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
 | `shapes.rs` | Backwards-compatible re-export of `cs-core::pad_geometry` for 2D/3D pads |
@@ -315,7 +321,7 @@ Application modules:
 - `BoardRenderData` (triangulated board outline and zone fills),
 - selection/hover/net highlight and measurement state,
 - `View2D` and `View3D` camera state,
-- `AnalysisState` (thermal settings/powers/result, SI state and the active
+- `AnalysisState` (thermal settings/powers/result, SI/coupling state and the active
   analysis mode, component inventory, operating profiles and loss entries,
   Power Integrity net/terminals/settings/background receiver/result, KiTherm
   environment/background receiver/result, Switching & EM FastHenry/RLC state,
@@ -532,7 +538,8 @@ exist today: `cs-core`, `cs-kicad`, `cs-analysis` and `cs-app`.
 | Electrical analysis | `cs-analysis` | partial (ideal lossless transmission line, ideal-CCM currents and first-order component losses; no circuit simulator) |
 | Thermal analysis | `cs-analysis` (board plane) + `cs-engines`/KiTherm (3D) | partial (steady-state 2D board plane plus optional KiTherm 3D source/package runs; no Elmer selection, airflow or transient) |
 | Current/return path | `cs-analysis::current` | partial (selected-net DC sheet-current with stackup/via barrels, one source/sink in UI/CLI and a 2D overlay; no AC/skin/3D) |
-| Parasitic extraction | `cs-engines`/FastHenry loop + `cs-analysis::switching` | partial (user-entered U-loop R/L and lumped RLC; no board-copper mapping, FasterCap or coupling) |
+| Parasitic extraction | `cs-engines`/FastHenry loop + `cs-analysis::switching` | partial (user-entered U-loop R/L and lumped RLC; no board-copper mapping, FasterCap, NEXT/FEXT or stripline/multi-aggressor coupling) |
+| Coupled signal integrity | `cs-analysis::coupling` + `cs-app` SI panel | partial (one symmetric outer-layer microstrip aggressor/victim pair; nearest parallel spacing and modal Z0e/Z0o/k; no NEXT/FEXT, stripline or multi-aggressor) |
 | Electromagnetic analysis | `cs-em` planned | Phase 6 |
 | Simulation orchestration | `cs-analysis` direct calls + `cs-engines` external adapters | partial (direct thermal/SI/loss-to-thermal calls, background DC-current, FastHenry and KiTherm runs; no generic job/cancel interface) |
 | 2D renderer | `cs-app::view2d` | present |
@@ -613,8 +620,9 @@ Adapters must not claim a result is valid beyond its model. See
     extraction.** Actual traces/zones/vias and component bodies are not mapped.
     FastHenry's upstream license file is missing (Nixpkgs treats it as
     LGPL-2.0-only), so it remains external. FasterCap/openEMS are absent, no
-    capacitance, coupling or full-wave solver is available, and the RLC model
-    is lumped with user-supplied capacitance.
+    capacitance or full-wave solver is available, and the RLC model is lumped
+    with user-supplied capacitance. The separate coupled-microstrip modal
+    estimate is not a FastHenry/EM result.
 13. **Revision/report is a session-level structural workflow.** The FNV-1a
     fingerprint is not cryptographic and the diff is not a segment-by-segment
     geometry or electrical comparison. Baselines are not persisted across app
@@ -631,6 +639,13 @@ Adapters must not claim a result is valid beyond its model. See
     output is excluded from reports and never feeds a solver. Prompt-injection
     resistance, provider quality and model correctness are not guaranteed or
     validated.
+16. **Coupled microstrip is a one-pair modal estimate.** It covers one
+    symmetric aggressor/victim pair on an outer microstrip layer, uses the
+    nearest nearly-parallel edge spacing (5° and ≥0.25 mm overlap), an
+    equal-width average and zero-thickness strips. NEXT/FEXT voltages,
+    stripline/multi-aggressor coupling, dispersion, vias and field-solver
+    validation are absent; the coupling coefficient must not be read as a
+    crosstalk voltage.
 
 ## 10. Related documents
 

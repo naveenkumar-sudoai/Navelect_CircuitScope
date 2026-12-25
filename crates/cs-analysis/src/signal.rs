@@ -15,7 +15,7 @@ use circuitscope_core::geometry::point_in_polygon;
 use circuitscope_core::{Board, Point, StackupKind, Track};
 use thiserror::Error;
 
-const C_NS_PER_MM: f64 = 1.0e6 / 299_792_458.0;
+pub(crate) const C_NS_PER_MM: f64 = 1.0e6 / 299_792_458.0;
 const MAX_BOUNCES: usize = 2048;
 const WAVEFORM_SAMPLES: usize = 1024;
 const MAX_ELECTRICAL_LENGTH_RATIO: f64 = 200.0;

@@ -140,6 +140,9 @@ cargo run --release -- board.kicad_pcb --view 3d --scene stack \
 - SI extraction changes must retain layer-kind, reference-coverage and
   asymmetry warnings, and add formula or fixture coverage; do not present the
   centered-stripline approximation as a field-solver or lossy-line result.
+- Coupled-microstrip changes must retain the published-example/fixture checks
+  and must not label the modal coupling coefficient as a NEXT/FEXT voltage or
+  imply stripline/multi-aggressor support.
 - Add small synthetic BOM/workbook/waveform fixtures for parser behavior.
   Provider/datasheet network work must be optional and provenance-preserving.
 - Keep the Power Analysis UI limitations text in sync with the implemented

@@ -67,6 +67,8 @@ OPTIONS:
         --baseline <PATH>   Load a baseline .kicad_pcb for Revision Lab
         --report <PATH>     Write a Markdown engineering report after startup analyses
         --datasheet <PATH>  Load a local PDF datasheet for the selected component
+        --coupling-aggressor <NET>
+                            Analyze coupled microstrip with the selected net as victim
     -h, --help              Print this help
     -V, --version           Print the application version
 
@@ -101,6 +103,7 @@ struct CliOptions {
     baseline: Option<PathBuf>,
     report: Option<PathBuf>,
     datasheet: Option<PathBuf>,
+    coupling_aggressor: Option<String>,
     help: bool,
     version: bool,
 }
@@ -131,6 +134,7 @@ impl Default for CliOptions {
             baseline: None,
             report: None,
             datasheet: None,
+            coupling_aggressor: None,
             help: false,
             version: false,
         }
@@ -194,6 +198,7 @@ fn main() -> ExitCode {
         baseline: options.baseline,
         report: options.report,
         datasheet: options.datasheet,
+        coupling_aggressor: options.coupling_aggressor,
     };
     let result = eframe::run_native(
         "Navelect CircuitScope",
@@ -454,6 +459,12 @@ fn parse_args(arguments: impl Iterator<Item = String>) -> Result<CliOptions, Str
                     .ok_or_else(|| "--datasheet requires a PDF path".to_owned())?;
                 options.datasheet = Some(PathBuf::from(value));
             }
+            "--coupling-aggressor" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| "--coupling-aggressor requires a net name".to_owned())?;
+                options.coupling_aggressor = Some(value);
+            }
             "--width" => {
                 let value = arguments
                     .next()
@@ -713,6 +724,8 @@ mod tests {
         assert_eq!(options.report, Some(PathBuf::from("report.md")));
         let options = parse(&["board.kicad_pcb", "--datasheet", "part.pdf"]).unwrap();
         assert_eq!(options.datasheet, Some(PathBuf::from("part.pdf")));
+        let options = parse(&["board.kicad_pcb", "--coupling-aggressor", "AGGR"]).unwrap();
+        assert_eq!(options.coupling_aggressor.as_deref(), Some("AGGR"));
     }
 
     #[test]

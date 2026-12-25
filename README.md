@@ -22,8 +22,10 @@ decoration.
 > from actual net copper and stackup, with a per-layer current-density overlay.
 > A Switching & EM workspace runs FastHenry for a user-defined loop geometry and
 > turns its R/L plus a user capacitance into lumped RLC overshoot/ringing
-> metrics. Coupling, FasterCap, openEMS and board-derived FastHenry extraction
-> are not implemented.
+> metrics. A first-order coupled-microstrip modal estimate (even/odd impedance
+> and coupling coefficient) is available for one aggressor/victim pair;
+> NEXT/FEXT crosstalk, stripline coupling, FasterCap, openEMS and
+> board-derived FastHenry extraction are not implemented.
 > A Revision Lab compares the current board with a loaded baseline `.kicad_pcb`
 > and exports a Markdown engineering report of the session. The Analyze tab is
 > organized as Power Analysis, Thermal, Power Integrity, Switching & EM,
@@ -75,6 +77,12 @@ decoration.
   reference-plane coverage checks (`Z0`, effective εr, delay), plus an
   ideal-lossless transmission-line step response with source/load impedances,
   reflections and an animated/scrubbable waveform.
+- **Aggressor/victim coupling (first slice)** — select a victim net and an
+  aggressor net on one outer microstrip layer; the nearest nearly-parallel
+  edge spacing is extracted from track geometry, then Hammerstad–Jensen
+  coupled-microstrip even/odd impedances, modal effective εr/delays and the
+  coupling coefficient are reported. It is a modal estimate, not a NEXT/FEXT
+  voltage, eye diagram, stripline-coupling or field-solver result.
 - **Power project understanding (first slice)** — schematic symbol/property
   import, BOM import for CSV/TSV/XLSX/XLSM/XLS/ODS, reconciliation with board
   footprints and a component inventory with MPN/manufacturer/datasheet/value
@@ -184,10 +192,12 @@ decoration.
   conductor thickness) and inner-layer centered-stripline (using total
   reference separation and a thickness-weighted average εr) extraction plus an
   ideal lossless step response are implemented. Asymmetric stripline spacing
-  and coverage interruptions are approximated and warned about. Coplanar
-  coupling, conductor/dielectric loss, dispersion, solder mask, branching/stub
-  topology, crosstalk, eye diagrams and full-wave EM extraction are not yet
-  implemented.
+  and coverage interruptions are approximated and warned about. A symmetric
+  coupled-microstrip modal estimate is available for one aggressor/victim pair
+  on an outer layer (nearest parallel spacing, equal-width/zero-thickness
+  assumptions). NEXT/FEXT crosstalk, stripline coupling, coplanar coupling,
+  conductor/dielectric loss, dispersion, solder mask, branching/stub topology,
+  eye diagrams and full-wave EM extraction are not yet implemented.
 - **Power-loss scope** — component losses are first-order estimates. MOSFET
   switching loss requires Eon/Eoff and an operating-profile switching
   frequency; gate-drive loss requires gate charge/voltage. Temperature
@@ -221,7 +231,8 @@ decoration.
   for a user-entered rectangular U-loop only. Actual board tracks/zones,
   component bodies and source/component internal paths are not mapped into the
   deck. FasterCap and openEMS are not integrated, so capacitance extraction,
-  aggressor/victim coupling and full-wave EM are not available. The
+  full-wave EM and coupling beyond the separate first-order microstrip modal
+  estimate are not available. The
   RLC step model is lumped, uses zero initial conditions, and requires a
   user-supplied capacitance; it is not a switch/device simulation. FastHenry's
   upstream repository lacks a top-level license file (Nixpkgs treats it as
@@ -332,6 +343,8 @@ circuitscope [PROJECT] [OPTIONS]
       --baseline <PATH>      load a baseline .kicad_pcb for Revision Lab
       --report <PATH>        write a Markdown engineering report after startup analyses
       --datasheet <PATH>     load a local PDF datasheet for the selected component
+      --coupling-aggressor <NET>
+                            analyze coupled microstrip with the selected net as victim
   -h, --help
   -V, --version
 ```
@@ -369,6 +382,10 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --analysis revision \
 # Read a local PDF datasheet for a selected component
 circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
   --select ref:U1 --datasheet sensor.pdf
+
+# Analyze coupled microstrip between the selected victim and an aggressor
+circuitscope board.kicad_pcb --view 2d --panel analysis --analysis signal \
+  --select net:VCC --coupling-aggressor AGGR
 
 # Four-switch operating-point estimate (also selects a schematic-only part)
 circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
@@ -450,6 +467,14 @@ For W = 0.2 mm, h = 0.2 mm, T = 0.0175 mm, b = 0.4175 mm and εr = 4.3 the
 centered-stripline approximation gives 43.325 Ω; asymmetric spacing is
 explicitly warned about. The step response remains an ideal lossless model.
 
+Coupled-microstrip modal formulas were checked against the published
+Hammerstad–Jensen alumina example (`u = 1`, `g = 0.5`, εr = 10): Z0e = 59.15 Ω,
+Z0o = 37.09 Ω, εeff,e = 7.284 and εeff,o = 5.820. The coupled-pair fixture
+(VCC victim / AGGR aggressor, 0.4 mm traces, 0.2 mm parallel edge spacing,
+1.51 mm / εr 4.5) extracts Z0e = 169.93 Ω, Z0o = 55.61 Ω and coupling
+coefficient k = 0.5069. This is a modal estimate only — not NEXT/FEXT voltage,
+eye or field-solver validation.
+
 The FastHenry loop adapter was validated on a 10 × 5 mm U-loop with 0.2 mm ×
 0.035 mm copper at 1 MHz (2 width × 1 thickness filaments): it returned
 0.061577 Ω and 20.753 nH, with the resistance matching the 25 mm conductor's
@@ -512,8 +537,9 @@ CIRCUITSCOPE_FASTHENRY_TEST=1 \
   cargo test -p circuitscope-engines fasthenry::tests::optional_external_fasthenry_loop -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **147 tests**, all passing. The suite now covers
-analytical thermal balance, microstrip/stripline/reflection waveforms, schematic and
+At the 0.1.0 snapshot this is **155 tests**, all passing. The suite now covers
+analytical thermal balance, microstrip/stripline/reflection and
+coupled-microstrip modal cases, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform

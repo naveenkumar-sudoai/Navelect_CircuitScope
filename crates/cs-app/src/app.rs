@@ -94,6 +94,7 @@ pub struct LaunchOptions {
     pub baseline: Option<PathBuf>,
     pub report: Option<PathBuf>,
     pub datasheet: Option<PathBuf>,
+    pub coupling_aggressor: Option<String>,
 }
 
 enum LoadState {
@@ -151,6 +152,7 @@ pub struct CircuitScopeApp {
     initial_baseline: Option<PathBuf>,
     initial_report: Option<PathBuf>,
     initial_datasheet: Option<PathBuf>,
+    initial_coupling_aggressor: Option<String>,
     initial_display_pending: bool,
     frame_index: u64,
 }
@@ -188,7 +190,8 @@ impl CircuitScopeApp {
             || !options.current_startup.is_empty()
             || options.baseline.is_some()
             || options.report.is_some()
-            || options.datasheet.is_some();
+            || options.datasheet.is_some()
+            || options.coupling_aggressor.is_some();
         let mut app = Self {
             document: None,
             view_mode: options.view,
@@ -218,6 +221,7 @@ impl CircuitScopeApp {
             initial_baseline: options.baseline,
             initial_report: options.report,
             initial_datasheet: options.datasheet,
+            initial_coupling_aggressor: options.coupling_aggressor,
             initial_display_pending,
             frame_index: 0,
         };
@@ -416,6 +420,15 @@ impl CircuitScopeApp {
                             document.analysis.mode = AnalysisMode::Power;
                         }
                     }
+                    if let Some(aggressor) = self.initial_coupling_aggressor.clone() {
+                        document.analysis.si.coupling_aggressor = Some(aggressor);
+                        if let Err(error) = document.run_signal_coupling_analysis() {
+                            launch_errors.push(error);
+                        }
+                        if self.initial_analysis_mode.is_none() {
+                            document.analysis.mode = AnalysisMode::SignalIntegrity;
+                        }
+                    }
                     if let Some(path) = self.initial_report.clone() {
                         let report = crate::report::render_markdown(
                             &document.project.board,
@@ -436,7 +449,8 @@ impl CircuitScopeApp {
                         || self.initial_analysis_mode.is_some()
                         || self.initial_analyze_signal
                         || self.initial_waveform.is_some()
-                        || !self.initial_power_startup.is_empty();
+                        || !self.initial_power_startup.is_empty()
+                        || self.initial_coupling_aggressor.is_some();
                     self.left_tab = self.initial_tab.unwrap_or(if analysis_flags {
                         LeftTab::Analysis
                     } else {
