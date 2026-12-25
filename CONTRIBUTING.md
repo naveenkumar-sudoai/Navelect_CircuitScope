@@ -111,9 +111,15 @@ cargo run --release -- board.kicad_pcb --view 3d --scene stack \
 - Import only real schematic/BOM fields and preserve each field's source and
   detail. Conflicts must remain visible; do not silently overwrite a board/
   schematic value with a BOM value.
-- Any new component class or topology heuristic needs its evidence/confidence,
-  a confirmation requirement and deterministic tests. Do not describe it as
-  schematic connectivity until a netlist extractor exists.
+- Any new component class needs its evidence/confidence and deterministic
+  tests. Connectivity-backed topology rules must be derived from the netlist
+  graph and tested against supported/rejected graph shapes; component-mix
+  fallbacks must stay visibly separate.
+- Schematic connectivity currently comes from optional `kicad-cli` netlist
+  export. Keep its absence/failure visible; do not silently replace missing
+  netlist data with component-mix guesses. Topology recognition/operating-point
+  tests must cover supported and rejected topologies and preserve manual/LTspice
+  loss entries.
 - Any new loss model needs its formula, required inputs, analytic tests,
   negative-input handling, completeness/partial-result flags and a visible
   source label. Unmodelled terms must be reported, not silently assumed zero.

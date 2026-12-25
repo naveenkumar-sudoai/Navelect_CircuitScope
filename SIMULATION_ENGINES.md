@@ -129,8 +129,9 @@ implements a first-order subset with explicit data requirements:
 - Implemented: MOSFET conduction (`Irms²·Rds(on)`) plus optional switching
   energy and gate-drive terms; diode forward and optional reverse recovery;
   inductor DCR; capacitor ESR; resistor I²R; manual loss; per-operating-profile
-  entries and LTspice V×I waveform averaging. Each entry records whether it is
-  manual, model-estimated or waveform-derived.
+  entries, ideal-CCM operating-point currents and LTspice V×I waveform
+  averaging. Each entry records whether it is manual, model-estimated or
+  waveform-derived.
 - Still required: temperature-aware `RDS(on)`, inductor AC/core loss,
   capacitor bias/frequency/temperature effects, connector/PCB copper loss,
   MOSFET body-diode/reverse recovery, and temperature-dependent parameter
@@ -315,14 +316,16 @@ dependency:
   coplanar coupling, conductor thickness/surface finish, dispersion,
   conductor/dielectric loss, branch/stub topology, crosstalk, eye diagrams and
   full-wave extraction are not implemented.
-- **Power project understanding and losses:** schematic symbols/properties and
-  BOM CSV/TSV/XLSX rows are reconciled with board footprints into a
-  provenance-labelled component inventory. Topology output is a component-mix
-  hypothesis requiring confirmation because schematic connectivity is not
-  parsed. Operating profiles and first-order component loss models feed a
-  loss-to-thermal action; LTspice text/CSV V×I assignment is supported.
-  Datasheet content, provider lookups, a persistent component DB and advanced
-  temperature-aware loss models are not implemented.
+- **Power project understanding and losses:** schematic symbols/properties, BOM
+  CSV/TSV/XLSX rows and optional KiCad `kicad-cli` netlist connectivity are
+  reconciled into a provenance-labelled component/net graph. Supported
+  four-switch buck-boost and synchronous buck/boost stages are recognized from
+  actual switch-node connectivity; component-mix hints remain the fallback.
+  Ideal-CCM operating-point estimates feed empty loss-current fields, while
+  operating profiles and first-order loss models feed a loss-to-thermal
+  action; LTspice text/CSV V×I assignment is supported. Datasheet content,
+  provider lookups, a persistent component DB, additional topologies and
+  advanced temperature-aware/ripple-aware models are not implemented.
 - The current UI/CLI analyses are ordinary main-thread computations with typed
   errors and readiness blockers. The external-adapter contract, job
   progress/cancel, persistent run records and caches remain future work.

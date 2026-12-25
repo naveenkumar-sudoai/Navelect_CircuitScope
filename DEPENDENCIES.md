@@ -19,7 +19,7 @@
 | `calamine` | 0.41.0 | MIT | XLSX/XLSM/XLS/ODS BOM workbook parsing |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 | Validate/read `.kicad_pro` metadata safely |
 | `thiserror` | 2.0.24 | MIT OR Apache-2.0 | Import/project error types |
-| `tempfile` (dev) | 3.27.0 | MIT OR Apache-2.0 | Temporary project fixtures in tests |
+| `tempfile` | 3.27.0 | MIT OR Apache-2.0 | Temporary netlist-export files and test fixtures |
 
 ### `cs-analysis` (`circuitscope-analysis`)
 
@@ -115,7 +115,9 @@ the Fedora packages above. `gtk3-devel` is not required by this build because
 - XDG desktop portal and a backend (GNOME/KDE) for the native file dialog.
   Drag/drop and CLI paths work without it.
 - No web browser, Node.js, Python, KiCad installation, Java, database server or
-  network connection is required for the 0.1.0 feature set.
+  network connection is required for the core board/SI/loss feature set.
+  Optional schematic connectivity uses an installed `kicad-cli` (KiCad's
+  non-GUI command-line tool); its absence is reported, not fatal.
 
 ### Build-time on Windows/macOS (planned, not verified here)
 

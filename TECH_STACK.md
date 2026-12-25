@@ -15,6 +15,7 @@
 | 3D math | `glam` 0.34.4 | Fast, well-tested camera/projection maths |
 | Triangulation | `earcutr` 0.5.0 | ISC-licensed polygon-with-holes triangulation |
 | Parsing | Own KiCad S-expression reader | No KiCad install, no GUI dependency, explicit diagnostics and unknown-node tolerance |
+| Schematic connectivity | Optional `kicad-cli sch export netlist` | Uses KiCad's authoritative hierarchy/bus/power-symbol netlister; absence is explicit |
 | BOM parsing | `csv` 1.4 + `calamine` 0.41 | Mature CSV and spreadsheet readers; no spreadsheet application needed |
 | File dialogs | `rfd` 0.15.4 | Native file/folder picker on Linux/macOS/Windows |
 | Screenshots | `image` + egui viewport screenshot | QA verification without platform-specific screen capture |
@@ -106,7 +107,7 @@ app. Requirements used for evaluation:
 |---|---|---|
 | KiCad Python SWIG (`pcbnew`) | Couples import to a specific KiCad Python environment and internal ABI; less ideal for a standalone app | Not used |
 | KiCad IPC API | Stable, language-agnostic, but KiCad 9/10 only supports a **running GUI**; headless support is planned for KiCad 11. No plotting/export in 9/10 | Not used as core importer |
-| `kicad-cli` | Useful for exports/DRC/BOM and automation, but not a stable board-geometry API and not guaranteed to be installed | Future optional helper, not required |
+| `kicad-cli` | Its schematic exporter gives authoritative hierarchical netlists; not used as the board-geometry API and not guaranteed to be installed | Optional netlist-connectivity helper; absence is reported |
 | Direct S-expression importer | Works offline without KiCad; reads actual source geometry; we control diagnostics and performance | Selected |
 
 Sources:
@@ -142,7 +143,7 @@ later if they mature. We do not copy or depend on their code today.
 | `bytemuck` | 1.25.2 | Zlib OR Apache-2.0 OR MIT |
 | `image` | 0.25.10 | MIT OR Apache-2.0 |
 | `env_logger` / `log` | 0.11.13 / 0.4.35 | MIT OR Apache-2.0 |
-| `tempfile` (dev only) | 3.27.0 | MIT OR Apache-2.0 |
+| `tempfile` | 3.27.0 | MIT OR Apache-2.0 |
 
 Font assets:
 

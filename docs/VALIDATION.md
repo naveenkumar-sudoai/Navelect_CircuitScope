@@ -1,7 +1,8 @@
 # Validation Log
 
 **Snapshot:** 2026-12-25 · v0.1.0 power-analysis preview<br>
-**Environment:** Fedora Linux 44, Rust stable 1.101.0, Mesa llvmpipe software Vulkan
+**Environment:** Fedora Linux 44, Rust stable 1.101.0, `kicad-cli` 10.0.9,
+Mesa llvmpipe software Vulkan
 (no hardware DRM device in the session).
 
 This log records what was actually verified for import, geometry, rendering,
@@ -18,7 +19,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **79 tests passed, 0 failed**.
+Result at the snapshot: **95 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -26,26 +27,29 @@ Coverage by area:
   net summaries, shared pad geometry (6 tests).
 - `cs-kicad` unit: S-expression comments, escapes/Unicode, nesting/error
   locations, outline stitching/open-chain handling, schematic/BOM CSV/XLSX
-  parsing and designator ranges (10 tests).
+  parsing, designator ranges, netlist parsing and root-schematic selection
+  (14 tests).
 - `cs-kicad` integration: name-only KiCad 10 nets, legacy numeric nets, project
   folder discovery, malformed `.kicad_pro` non-blocking import, rejection of
   non-board files, optional real-board smoke/regression (6 tests).
 - `cs-analysis`: thermal analytic/conservation/readiness cases (4 tests),
   microstrip/reflection/extraction/reference-coverage cases (10 tests),
-  component inventory/topology (2 tests), operating/loss (6 tests) and LTspice
-  waveform cases (6 tests).
+  component inventory/connectivity (3 tests), connectivity topology
+  recognition (3 tests), ideal-CCM operating point (6 tests), operating/loss
+  (6 tests) and LTspice waveform cases (6 tests).
 - `cs-app`: polygon-with-holes/islands, pad shapes/rotation, 2D hit-testing,
   2D bottom-view coordinate round-trip, 3D ray-AABB and projected picking,
   scene generation for board/stack, visibility switching, selection/net
   highlight, automation selection specs, drop entry selection, thermal
   overlay/mode gating, selected-net resolution and signal-analysis wiring,
-  Power Analysis state/loss application, waveform loading and loss-to-thermal
-  wiring (22 tests).
+  Power Analysis state/loss application, waveform loading, power-startup
+  options and loss-to-thermal wiring (23 tests).
 - binary/CLI: display, thermal, signal-integrity, power and waveform option
-  parsing and invalid-value rejection (7 tests).
+  parsing, power operating conditions and invalid-value rejection (8 tests).
 
 The optional real-board test returns early if `CIRCUITSCOPE_REFERENCE_PCB` is
-unset. It is included in the 79 count.
+unset; the optional reference power-project test similarly uses
+`CIRCUITSCOPE_REFERENCE_POWER_BOARD`. Both are included in the 95 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -148,9 +152,19 @@ The automated analysis checks are:
 - A deterministic CSV BOM, an XLSX BOM workbook and a synthetic schematic/BOM
   fixture exercise header/sheet detection, reference ranges and multi-source
   merging.
+- Netlist parser tests exercise components, fields, units/pins, nets, pin
+  functions, provenance and rejection of non-netlist documents; root-schematic
+  resolution tests cover board/project stems and hierarchical sheet references.
 - Component inventory tests cover field provenance and conflicts, classification
-  confidence, missing data, duplicate board references and topology hints with
-  an explicit confirmation requirement.
+  confidence, missing data, duplicate board references, pin/net attachment and
+  topology-hint fallback with an explicit confirmation requirement.
+- Connectivity recognition tests build four-switch buck-boost, synchronous buck
+  and synchronous boost graphs and assert switch-node pairing, rail roles and
+  rejection of unconnected/ambiguous graphs.
+- Operating-point tests verify ideal-CCM buck/boost currents, duty derivation,
+  manual-duty and output-power paths, equal-share parallel inductors, rejected
+  transition/missing-condition cases and preservation of manual/LTspice/
+  non-zero current overrides when filling empty fields.
 - Operating-profile tests reject negative/non-finite inputs, zero switching
   frequency and out-of-range duty cycles, and verify that presets invent no
   electrical conditions.
@@ -161,8 +175,9 @@ The automated analysis checks are:
   and monotonic-time validation, signal metrics, trapezoidal signed average
   V×I, negative-power preservation and the public synthetic demo fixture.
 - App tests cover Power Analysis state creation, V×I assignment, loss-table
-  replacement/ambient update, unmapped-component reporting and the
-  Document-level switch-to-Thermal solve.
+  replacement/ambient update, unmapped-component reporting, power-startup
+  condition application/part selection and the Document-level
+  switch-to-Thermal solve.
 
 ### Real-board results at this snapshot
 
@@ -186,10 +201,14 @@ analysis are not part of this result.
 schematic files produced 168 schematic components. With the provided XLSX BOM
 placed alongside the project for the test (the BOM lives outside the board
 folder in the reference tree), the inventory reported 208 components, 184 BOM
-matches, 142 MPNs, 142 manufacturers and 42 datasheets. It also reported a
-low-confidence "Four-switch buck-boost / full-bridge power stage (possible)"
-hint with evidence, explicitly requiring confirmation. The board file is an
-empty placeholder, so no thermal result is reported.
+matches, 142 MPNs, 142 manufacturers and 42 datasheets. `kicad-cli` 10.0.9
+exported 90 nets / 427 pin connections. The connectivity recognizer identified
+Q1/Q2 as the input leg at `/HS-1`, Q4/Q3 as the output leg at `/HS-2`, L1/L2
+as bridging inductors, `VIN+` as input and `VOUT+` as output: a high-confidence
+four-switch buck-boost. For 24 V → 12 V at 5 A the ideal-CCM estimate gives
+duty 0.5, input current 2.5 A and 5 A total inductor current; the 2.5 A
+equal-share value per parallel inductor is labelled as an assumption. The
+board file is an empty placeholder, so no thermal result is reported.
 
 **Power UI chain, SGP40-D-R4:** loaded `fixtures/ltspice_demo.csv` (synthetic,
 13 samples, 0–2.4 µs, `Vds_Q1`/`Id_Q1`), assigned the 0.215 W signed average
@@ -217,9 +236,10 @@ Checked states:
 - SGP40 Analyze workspace: 2D and 3D thermal heatmaps for `U1 = 0.5 W`;
   signal-integrity extraction for `/VCC` with a partial-reference warning; the
   step-response panel before and during playback.
-- 4-switch schematic inventory and topology hint; SGP40 Power Analysis
-  component/provenance detail, loss editor, waveform signal mapping, post-V×I
-  loss table and the resulting thermal heatmap.
+- 4-switch schematic inventory, netlist-backed topology evidence and power
+  condition loading; SGP40 Power Analysis component/provenance detail, loss
+  editor, waveform signal mapping, post-V×I loss table and the resulting
+  thermal heatmap.
 
 State/CLI checks (these use the same document operations as the UI controls):
 
@@ -269,15 +289,22 @@ previously computed signal result.
 
 The final installed release (version 0.1.0) was smoke-tested as well:
 `--screenshot` runs for Power Analysis with the synthetic waveform and for
-Signal Integrity both exited 0 on SGP40-D-R4, and
+Signal Integrity both exited 0 on SGP40-D-R4, a connectivity/topology Power
+Analysis run with `--vin 24 --vout 12 --iout 5 --fsw 100000
+--power-component Q1` exited 0 on the four-switch project, and
 `gtk-launch navelect-circuitscope` with a minimal `PATH` started the installed
-binary. The tracked welcome image was regenerated from the installed release.
+binary. The tracked welcome image was regenerated from an installed release.
 
 These tests used an X11/XWayland window; the native Wayland path was used by the
 regular screenshot runs but not pointer-automated. Not yet scripted:
 
 - the native file dialog (including the Power Analysis waveform import button;
   waveform loading was automated through `--waveform`);
+- the new operating-point “Fill empty loss-model currents” button and
+  connectivity/operating-point panel controls; their engine/state behavior is
+  tested, but the final pointer-automation pass could not reliably deliver
+  synthetic clicks in the current X11 session, so this specific UI path still
+  needs a manual desktop pass;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);
@@ -328,9 +355,15 @@ some show external user projects. Do not publish those without permission.
   eye diagrams and multi-port S-parameters.
 - Full 3D/transient thermal, junction/package/case temperatures, current
   density, parasitic extraction and electromagnetic analysis.
-- Schematic net connectivity, topology confirmation and automatic
-  operating-point/current derivation (the current topology output is a
-  component-mix hint only).
+- Diode-rectified/topology variants beyond the supported four-switch and
+  synchronous buck/boost recognition (diode-rectified, transformer-isolated,
+  parallel-device, multi-stage/ambiguous networks).
+- Ideal-CCM operating-point currents against SPICE/hardware measurements and
+  ripple/transition-mode behavior; the current equations are analytic
+  first-order checks, not device-accurate validation.
+- Netlist extraction on projects with complex hierarchy/bus variants beyond
+  the tested SGP40 and four-switch schematics; `kicad-cli` versions and
+  annotation-warning behavior may vary.
 - Datasheet content retrieval, provider/LCSC lookup, persistent component
   database/cache and SPICE model association.
 - XLS/XLSM/ODS workbook paths (implemented through `calamine`) and multi-sheet

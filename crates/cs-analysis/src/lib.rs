@@ -6,18 +6,29 @@
 //! Nothing here invents missing physical inputs.
 
 pub mod components;
+pub mod operating_point;
 pub mod power;
+pub mod power_stage;
 pub mod signal;
 pub mod thermal;
 
 pub use components::{
-    ComponentClass, ComponentInventory, ComponentRecord, Confidence, DataSource, InventoryStats,
-    ProvenancedText, TopologyHypothesis, build_component_inventory,
+    ComponentClass, ComponentConnection, ComponentInventory, ComponentRecord, Confidence,
+    DataSource, InventoryStats, ProvenancedText, TopologyHypothesis, build_component_inventory,
+};
+pub use operating_point::{
+    ComponentCurrentSuggestion, CurrentApplyReport, CurrentQuantity, OperatingMode,
+    OperatingPointEstimate, RailCurrentSuggestion, apply_operating_point_currents,
+    component_class_map, estimate_operating_point,
 };
 pub use power::{
     LossEntry, LossEstimate, LossModel, LossModelKind, LossPart, LossSource, LtspiceWaveform,
     OperatingProfile, PowerError, SignalMetrics, WaveformSignal, estimate_loss, import_ltspice_csv,
     profile_presets,
+};
+pub use power_stage::{
+    HalfBridge, PowerStageAnalysis, PowerTopology, StageInductor, TopologySource,
+    recognize_power_stage,
 };
 pub use signal::{
     LineKind, MicrostripParameters, SignalError, SignalLine, StepResponse, Termination,

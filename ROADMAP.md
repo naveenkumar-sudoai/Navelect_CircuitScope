@@ -65,16 +65,26 @@ Implemented:
   source/evidence for identity fields, conflicts and missing fields.
 - Reference/metadata-based component classes and confidence; arbitrary
   properties are preserved.
-- Component-mix power-topology hypotheses with explicit confirmation
-  requirement and evidence. Schematic connectivity is not reconstructed yet.
+- Optional KiCad `kicad-cli` schematic netlist export and parsed pin/net
+  connectivity attached to component records, with root-schematic resolution
+  and extraction warnings retained.
+- Connectivity-backed recognition of four-switch buck-boost and synchronous
+  buck/boost stages (switches, switch nodes, inductors, input/output rails);
+  component-mix hints remain a clearly labelled fallback.
+- Ideal-CCM operating-point estimates for supported stages, including duty,
+  input/inductor current, switch RMS/average currents and edge-capacitor-bank
+  RMS, with a conservative empty-field loss-current fill that preserves manual
+  and LTspice data.
 - First Power Analysis workspace: inventory summary, topology hints, component
   provenance detail, operating profiles, first-order component loss models,
   LTspice CSV waveform import and loss-to-thermal handoff.
 
 Still to do:
 
-- Schematic connectivity/netlist extraction, then topology confirmation from
-  actual nets and circuit structure.
+- Additional connectivity-backed topologies (diode-rectified,
+  transformer-isolated, parallel-device, multi-stage) and confirmation controls
+  for ambiguous stages/rail roles; native non-KiCad netlist extraction is not
+  implemented.
 - Provider-adapter interface for LCSC/JLCPCB, manufacturer sites, local
   datasheet/model libraries and user files.
 - Exact-part lookup first (MPN/LCSC), confidence/confirmation workflow when
@@ -115,6 +125,8 @@ Implemented since the first thermal slice (2026-12-25):
 - first-order loss models: MOSFET conduction plus optional switching/gate
   drive, diode forward/recovery, inductor DCR, capacitor ESR, resistor I²R and
   manual watt entry, with explicit partial-result warnings;
+- ideal-CCM operating-point estimates from user terminal conditions and
+  recognized connectivity topology, filling only empty model current fields;
 - LTspice text/CSV waveform import, time/signal validation, signal metrics and
   signed average V×I assignment to a selected component;
 - active-profile loss table and a loss-to-thermal action that replaces board
@@ -123,8 +135,9 @@ Implemented since the first thermal slice (2026-12-25):
 
 Still to do:
 
-- Topology confirmation from schematic connectivity and automatic
-  operating-point/current derivation with explicit user confirmation.
+- Rating/datasheet-aware operating-point derivation beyond ideal CCM
+  (inductor ripple, transition mode, additional topologies) and explicit
+  confirmation controls for ambiguous topology/rail roles.
 - Advanced loss models: temperature-dependent parameters, inductor AC/core
   loss, capacitor bias/frequency effects, MOSFET body-diode/reverse recovery,
   connector/copper losses. Every value must have formula/provenance.
@@ -244,8 +257,8 @@ remain fully functional without it.
    explicitly narrow the supported format and user expectations.
 3. Split project data from workspace UI state before implementing project
    persistence.
-4. Continue Phase 2 with schematic net extraction, datasheet content/provider
-   adapters and a persistent component database/cache.
+4. Continue Phase 2 with additional connectivity-backed topologies, datasheet
+   content/provider adapters and a persistent component database/cache.
 5. Persist operating profiles and loss entries; confirm topology from
    connectivity; design the generic solver-adapter contract and run a KiTherm
    feasibility spike with a validation case.

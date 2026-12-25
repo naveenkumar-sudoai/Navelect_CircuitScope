@@ -35,7 +35,8 @@ Implemented and verified in 0.1.0:
   silkscreen and other graphics, 3D model references, component properties and
   net names. Both KiCad 10 name-only nets and older numeric net tables.
 - Project resolution for `.kicad_pro`, `.kicad_pcb` or a project folder;
-  schematic symbols/properties and CSV/TSV/XLSX BOM data are parsed.
+  schematic symbols/properties, CSV/TSV/XLSX BOM data and, when
+  `kicad-cli` is available, schematic netlist connectivity are parsed.
 - `.kicad_pro` JSON is validated and used for project discovery; its semantic
   settings (net classes, text variables, design-rule overrides, full board
   settings) are not yet surfaced.
@@ -57,8 +58,11 @@ Implemented and verified in 0.1.0:
   - component inventory merging board footprints, schematic symbols and BOM
     rows with field-level provenance, conflicts, missing fields and
     classification confidence;
-  - component-mix topology hypotheses with evidence and explicit
-    confirmation requirement (schematic connectivity is not reconstructed);
+  - KiCad schematic netlist extraction with component pin/net connections and
+    connectivity-backed recognition of four-switch buck-boost and synchronous
+    buck/boost stages; component-mix hints remain the fallback;
+  - ideal-CCM operating-point estimates for duty/input/inductor/switch and
+    capacitor-bank currents with a conservative empty-field current fill;
   - per-session operating profiles, first-order MOSFET/diode/passive loss
     models, LTspice CSV/TXT waveform import and V×I assignment;
   - Power Analysis workspace and a loss-to-thermal action that replaces board
@@ -69,10 +73,13 @@ Implemented and verified in 0.1.0:
 
 **Not implemented yet** (do not imply otherwise):
 
-- Schematic netlist extraction/connectivity and confirmed electrical topology.
+- Native non-KiCad netlist extraction and additional power-stage topologies
+  (diode-rectified, transformer/isolated, parallel-device, multi-stage) plus
+  confirmation controls for ambiguous stage/rail roles.
 - LCSC/JLCPCB/manufacturer lookups, datasheet content, persistent part
   databases/caches and SPICE models.
-- Circuit simulation, rating-aware operating-point/current derivation and
+- Circuit simulation, rating/datasheet-aware operating-point derivation beyond
+  ideal CCM (including inductor ripple and transition mode) and
   advanced/temperature-dependent loss models.
 - Full 3D thermal/CFD, junction/package/case temperatures, radiation, airflow,
   transient heating and vertical via conduction.
@@ -92,8 +99,9 @@ an **empty placeholder `.kicad_pcb`**, but its four `.kicad_sch` files are
 populated and were used for component-intelligence validation (168 schematic
 components). With its provided XLSX BOM placed alongside the project for the
 test, the inventory contains 208 components, 184 BOM matches and 142 MPNs. The
-topology hint remains low-confidence pending connectivity. Import/thermal/SI
-validation also uses real boards in the workspace (`SGP40-D-R4`,
+topology is recognized from its 90-net/427-connection KiCad netlist as a
+four-switch buck-boost with `VIN+`/`VOUT+` rails. Import/thermal/SI validation
+also uses real boards in the workspace (`SGP40-D-R4`,
 `sneaky_assistant`, `Chill_vandu`) and deterministic fixtures. Do not invent a
 reference board from the schematic.
 
@@ -123,7 +131,7 @@ planned.**
 ## 4. Architecture at a glance
 
 ```text
-KiCad files ──► cs-kicad (project resolver + board/schematic/BOM import)
+KiCad files ──► cs-kicad (project resolver + board/schematic/BOM + optional netlist)
                     │
                     ▼
               cs-core Board model ──► validation
@@ -136,20 +144,21 @@ KiCad files ──► cs-kicad (project resolver + board/schematic/BOM import)
                 └── analysis state ──► cs-analysis
                                            ├── board-plane thermal solver
                                            ├── first-order microstrip SI
-                                           └── component intelligence + losses
+                                           └── connectivity/topology + losses
 ```
 
 Crates:
 
 - **`crates/cs-core`** — `Board`, geometry types, layers, footprints, pads,
   tracks, vias, zones, graphics, stackup, outline, net summaries, findings and
-  raw schematic/BOM inventory types. No UI dependencies.
+  raw schematic/BOM/netlist inventory types. No UI dependencies.
 - **`crates/cs-kicad`** — generic source-located S-expression reader, project
   resolver, board importer, schematic-symbol importer and CSV/TSV/XLSX BOM
-  importer. It reports unsupported/degenerate constructs instead of silently
-  guessing.
+  importer, plus optional root-schematic `kicad-cli` netlist extraction. It
+  reports unsupported/degenerate constructs instead of silently guessing.
 - **`crates/cs-analysis`** — UI-independent, first-party first-order models
-  (`thermal`, `signal`), component reconciliation/classification, operating
+  (`thermal`, `signal`), component reconciliation/classification,
+  connectivity topology recognition, ideal-CCM operating point, operating
   profiles, loss models, LTspice waveform normalization, readiness/errors,
   result structures and analytic validation tests. It has no egui/wgpu
   dependency.
@@ -178,8 +187,8 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 ├── rust-toolchain.toml
 ├── crates/
 │   ├── cs-core/          domain model + geometry + validation
-│   ├── cs-kicad/         S-expression parser + importer + project discovery
-│   ├── cs-analysis/      thermal/SI, component intelligence and loss engines
+│   ├── cs-kicad/         S-expression parser + board/schematic/BOM/netlist import
+│   ├── cs-analysis/      thermal/SI, topology/operating point and loss engines
 │   └── cs-app/
 │       ├── src/          app, chrome, views, renderers, inspector, sidebar
 │       └── assets/       icon + OFL fonts
@@ -206,10 +215,12 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 - **earcutr** for polygon/board-with-holes triangulation (ISC).
 - **First-party analysis** in `cs-analysis`: steady-state 2D board-plane
   thermal finite volumes, zero-thickness microstrip plus an ideal lossless
-  transmission line, component reconciliation/provenance, operating profiles,
-  first-order loss models and LTspice CSV normalization. The current slice
-  needs no external solver binary or network service; higher-fidelity
-  3D/CFD/EM solvers remain adapter work.
+  transmission line, component reconciliation/provenance, topology/operating
+  point, operating profiles, first-order loss models and LTspice CSV
+  normalization. Netlist connectivity optionally invokes KiCad's `kicad-cli`;
+  the first-party physics models and core inspection need no external solver
+  binary or network service. Higher-fidelity 3D/CFD/EM solvers remain adapter
+  work.
 - **rfd** for native open dialogs, **image** for PNG screenshots/icon decode.
 - Direct S-expression file reading rather than requiring running KiCad or its
   Python IPC API. KiCad 9/10 IPC only talks to a running GUI; headless IPC
@@ -244,6 +255,10 @@ CIRCUITSCOPE_REFERENCE_PCB=/path/to/board.kicad_pcb \
   cargo test -p circuitscope-kicad --test import_boards \
   imports_optional_real_board -- --nocapture
 
+CIRCUITSCOPE_REFERENCE_POWER_BOARD=/path/to/power.kicad_pcb \
+  cargo test -p circuitscope-analysis \
+  operating_point::tests::optional_reference_four_switch_project_operating_point -- --nocapture
+
 # QA frame capture (window still opens, then closes)
 cargo run --release -- board.kicad_pcb --view 3d \
   --scene stack --screenshot artifacts/stack.png
@@ -258,7 +273,7 @@ hardware performance has not been benchmarked.
 Verification tooling (`rustfmt` 1.11.0 and Clippy 0.1.100) was installed in an
 isolated rustup toolchain for the handoff because it was not present in the
 system Rust installation. `cargo fmt --check`, Clippy with `-D warnings`, and
-the 79-test workspace suite all passed.
+the 95-test workspace suite all passed.
 
 `rfd`'s Linux backend uses the XDG desktop portal. On minimal systems without a
 portal, file dialogs can fail; drag-and-drop and the explicit path argument
@@ -322,9 +337,9 @@ verification.
 1. **Complete Phase 1 residuals**: STEP/VRML (or a narrowed, documented subset)
    component model loading; project persistence/recent files; packaging and
    Fedora verification; CI.
-2. **Phase 2**: schematic/netlist extraction and topology confirmation,
-   LCSC/JLCPCB/manufacturer lookup through provider adapters, datasheet
-   content, local component DB/cache and missing-information workflow.
+2. **Phase 2**: additional connectivity-backed topologies and confirmation
+   controls, LCSC/JLCPCB/manufacturer lookup through provider adapters,
+   datasheet content, local component DB/cache and missing-information flow.
 3. **Extend analysis**: persist profiles/loss entries, add
    temperature-dependent loss models, vertical via/package thermal paths and
    transient cases; inner-layer stripline and loss-aware signal integrity;

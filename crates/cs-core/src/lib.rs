@@ -9,6 +9,7 @@
 pub mod board;
 pub mod bom;
 pub mod geometry;
+pub mod netlist;
 pub mod pad_geometry;
 pub mod project;
 pub mod schematic;
@@ -21,6 +22,7 @@ pub use board::{
 };
 pub use bom::{BomData, BomRow, BomTable};
 pub use geometry::{Point, Rect, distance, point_in_polygon, polygon_area, polygon_bounds};
+pub use netlist::{NetlistComponent, NetlistConnection, NetlistNet, NetlistNode, SchematicNetlist};
 pub use project::{LoadedProject, ProjectFileSummary};
 pub use schematic::{SchematicComponent, SchematicData};
 pub use validation::{Finding, ItemRef, Severity, audit_board};

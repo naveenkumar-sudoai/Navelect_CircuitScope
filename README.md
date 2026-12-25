@@ -11,15 +11,16 @@ decoration.
 ![Navelect CircuitScope welcome screen](docs/images/welcome.png)
 
 > **Power-analysis preview (0.1.0).** Import, structural validation, 2D/3D
-> visualisation, board-plane thermal, first-order signal integrity and a first
-> power-component/loss workflow are implemented. The power slice reads
-> schematic symbols and BOM tables (CSV/TSV/XLSX), reconciles them with board
-> footprints, labels field provenance, computes first-order component losses,
-> imports LTspice CSV/TXT waveforms and can feed the resulting losses into the
-> thermal solver. It is not full schematic connectivity, datasheet extraction,
-> a complete power simulator, a 3D CFD/EM solver or manufacturing sign-off.
-> Every displayed physical value comes from a computed model with visible
-> assumptions and limits.
+> visualisation, board-plane thermal, first-order signal integrity and a power
+> project-understanding/loss workflow are implemented. The power slice reads
+> schematic symbols and BOM tables (CSV/TSV/XLSX), extracts KiCad schematic
+> connectivity through `kicad-cli`, recognizes supported power stages from the
+> pin/net graph, estimates ideal-CCM operating currents, computes first-order
+> component losses, imports LTspice CSV/TXT waveforms and can feed the
+> resulting losses into the thermal solver. It is not a full circuit simulator,
+> datasheet/provider extraction system, 3D CFD/EM solver or manufacturing
+> sign-off. Every displayed physical value comes from a computed model with
+> visible assumptions and limits.
 
 ## What works today
 
@@ -49,10 +50,20 @@ decoration.
   response with source/load impedances, reflections and an animated/scrubbable
   waveform.
 - **Power project understanding (first slice)** — schematic symbol/property
-  import, BOM import for CSV/TSV/XLSX, reconciliation with board footprints and
-  a component inventory with MPN/manufacturer/datasheet/value provenance,
-  classification and explicit missing-field reporting. Power-topology output
-  is a labelled component-mix hypothesis that requires confirmation.
+  import, BOM import for CSV/TSV/XLSX/XLSM/XLS/ODS, reconciliation with board
+  footprints and a component inventory with MPN/manufacturer/datasheet/value
+  provenance, classification and explicit missing-field reporting. When KiCad's
+  `kicad-cli` is available, the schematic netlist is exported and component
+  pin/net connections are attached to the inventory. Supported power stages
+  are recognized from actual connectivity; component-mix hints remain the
+  clearly labelled fallback.
+- **Connectivity-backed power stages and operating point** — now recognizes
+  four-switch buck-boost and synchronous buck/boost stages with their
+  high/low-side switches, switch nodes, inductors and input/output rails.
+  Ideal-CCM operating-point estimates derive duty, input current, inductor
+  current and per-switch RMS/average currents from user conditions; empty
+  loss-model current fields can be filled while manual and LTspice entries are
+  preserved.
 - **Operating profiles and component losses** — reusable profiles for input/
   output conditions, switching frequency, duty cycle, ambient and cooling;
   first-order MOSFET conduction/switching/gate-drive, diode, inductor DCR,
@@ -73,13 +84,18 @@ decoration.
 - 3D component bodies are **visual package envelopes** derived from package
   type. STEP/VRML tessellation is not implemented yet.
 - Custom pads are approximated by their bounding envelope.
-- **Project-understanding scope** — schematic net connectivity is not
-  reconstructed. Component classes and topology hints come from references,
-  symbol/property metadata, BOM fields and component text, so topology hints
-  require confirmation. Datasheet contents are not fetched or parsed; MPN,
-  manufacturer, LCSC and datasheet fields are shown only when present in the
-  imported files. A persistent cross-project component database/cache is not
-  implemented yet.
+- **Connectivity scope** — schematic connectivity comes from KiCad's own
+  `kicad-cli sch export netlist`; it is unavailable when `kicad-cli` is not
+  installed or when a unique root schematic cannot be resolved. Component-mix
+  topology hints remain the fallback in that case and require confirmation.
+  Datasheet contents are not fetched or parsed; MPN, manufacturer, LCSC and
+  datasheet fields are shown only when present in imported files. A persistent
+  cross-project component database/cache is not implemented yet.
+- **Power-topology scope** — connectivity recognition currently covers
+  complementary MOSFET/IGBT four-switch buck-boost and synchronous buck/boost
+  stages. Diode-rectified, transformer-isolated, parallel-device and
+  multi-stage/ambiguous networks are not automatically reduced; the diagnostic
+  explains why. KiCad's annotation warnings are surfaced as findings.
 - **BOM scope** — BOM discovery scans project-root files. Spreadsheet input
   imports the first sheet containing a recognized reference header; provider
   lookups and current-price/stock data are not implemented.
@@ -104,10 +120,16 @@ decoration.
   circuit or infer operating currents from component ratings.
 - **Operating-profile scope** — the suggested profiles start with empty
   electrical values. Nothing is invented: the user supplies the conditions
-  that matter for the board. In this slice, switching frequency drives the
-  switching-loss terms and ambient drives the thermal apply; the remaining
-  fields (voltages, load, duty, cooling, mode) are recorded context and do not
-  automatically derive currents or convection.
+  that matter for the board. Switching frequency drives switching-loss terms;
+  voltages, output current/power and duty drive the ideal-CCM operating-point
+  estimate; ambient drives the thermal apply. Cooling/operating-mode text is
+  recorded context and does not yet change convection or circuit topology.
+- **Operating-point scope** — the estimator assumes ideal continuous
+  conduction, ignores inductor ripple/switching transitions, supports
+  four-switch buck-boost in buck or boost mode (not transition mode) and
+  synchronous buck/boost, and splits current equally among parallel main
+  inductors without DCR/current-sharing data. It never infers missing terminal
+  conditions or device parameters.
 - Reports, saved projects, full solver orchestration and the external
   higher-fidelity engines are later phases. See [ROADMAP.md](ROADMAP.md).
 - Windows and macOS builds are not yet verified, and CI is not configured yet.
@@ -132,6 +154,11 @@ scripts/install-local.sh
 The installer registers an app-menu entry using the absolute installed binary
 path, so it does not depend on `~/.local/bin` being in the GUI session's PATH.
 If you prefer a terminal launch: `~/.local/bin/circuitscope`.
+
+Schematic netlist export is optional and uses an installed `kicad-cli` on
+`PATH`; set `CIRCUITSCOPE_KICAD_CLI=/path/to/kicad-cli` to override it. Without
+it, board/schematic/BOM import and analysis still work, and the missing
+connectivity is reported explicitly.
 
 A GPU-capable Vulkan driver is recommended. On a machine without hardware
 Vulkan, Mesa's software rasterizer (`llvmpipe`) is sufficient to run but slow.
@@ -161,6 +188,14 @@ circuitscope [PROJECT] [OPTIONS]
       --solve-thermal        run the board-level steady-state thermal solver
       --analysis <thermal|signal|power>
                              initial simulation mode
+      --vin <V>              power-stage input voltage
+      --vout <V>             power-stage output voltage
+      --iout <A>             power-stage output current
+      --pout <W>             power-stage output power (if --iout is absent)
+      --fsw <HZ>             switching frequency
+      --duty <0..1>          operating-point duty-cycle override
+      --power-component <REF>
+                             select an inventory part in Power Analysis
       --analyze-signal       run the first-order microstrip signal analysis
       --waveform <PATH>      load an LTspice CSV/TXT waveform into Power analysis
   -h, --help
@@ -184,14 +219,18 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --select net:/VCC \
 # Power-project inventory, LTspice waveform and loss workflow
 circuitscope board.kicad_pcb --view 2d --panel analysis --select ref:Q1 \
   --analysis power --waveform ltspice_export.csv
+
+# Four-switch operating-point estimate (also selects a schematic-only part)
+circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
+  --vin 24 --vout 12 --iout 5 --fsw 100000 --power-component Q1
 ```
 
 ## Architecture in one minute
 
 ```text
 cs-core      UI-independent board model, units, validation findings
-cs-kicad     S-expression reader + KiCad board/schematic/BOM importer
-cs-analysis  thermal, signal-integrity, component-intelligence and loss engines (no UI)
+cs-kicad     S-expression reader + board/schematic/BOM import + KiCad netlist extraction
+cs-analysis  thermal, SI, connectivity/topology, operating-point and loss engines (no UI)
 cs-app       eframe/egui workbench, 2D canvas, wgpu 3D renderer, inspector
 ```
 
@@ -231,8 +270,11 @@ geometry; no board has been fabricated from the schematic. Its populated
 schematics and the supplied XLSX BOM were used to validate automatic power
 project understanding: 168 schematic components and, with the BOM alongside the
 project, 208 inventory components, 184 BOM matches and 142 MPNs. The topology
-hint is deliberately marked low-confidence because schematic net connectivity
-is not parsed, and no thermal result is claimed without PCB geometry.
+is now recognized from KiCad's netlist as a four-switch buck-boost (90 nets,
+427 pin connections; Q1/Q2 and Q4/Q3 half-bridges, L1/L2 bridging inductors,
+input `VIN+`, output `VOUT+`). A 24 V→12 V, 5 A case gives ideal duty 0.5,
+input current 2.5 A and 5 A total inductor current. No thermal result is
+claimed because the `.kicad_pcb` has no geometry.
 
 The rotation and back-side placement convention was verified by checking that
 imported pad centres land near same-net track endpoints/vias across real
@@ -245,13 +287,19 @@ cargo test --workspace --locked
 
 export CIRCUITSCOPE_REFERENCE_PCB=/path/to/board.kicad_pcb
 cargo test -p circuitscope-kicad --test import_boards imports_optional_real_board -- --nocapture
+
+export CIRCUITSCOPE_REFERENCE_POWER_BOARD=/path/to/power.kicad_pcb
+cargo test -p circuitscope-analysis \
+  operating_point::tests::optional_reference_four_switch_project_operating_point -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **79 tests**, all passing. The suite now covers
+At the 0.1.0 snapshot this is **95 tests**, all passing. The suite now covers
 analytical thermal balance, microstrip/reflection waveforms, schematic and
-BOM parsing (CSV/TSV/XLSX), component provenance and classification, loss
-models, LTspice waveform normalization, operating profiles and the
-loss-to-thermal path in addition to the foundation tests. With Rust 1.101.0,
+BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
+provenance/connectivity, connectivity-backed power-stage recognition,
+ideal-CCM operating-point calculations, loss models, LTspice waveform
+normalization and the loss-to-thermal path in addition to the foundation
+tests. With Rust 1.101.0,
 `cargo fmt --all -- --check` and
 `cargo clippy --workspace --all-targets -- -D warnings` also pass.
 

@@ -6,7 +6,7 @@ use circuitscope::analysis::AnalysisMode;
 use circuitscope::scene::SceneMode;
 use circuitscope::view2d::BoardSide;
 use circuitscope::view3d::ViewPreset;
-use circuitscope::{CircuitScopeApp, LaunchOptions, LeftTab, ViewMode};
+use circuitscope::{CircuitScopeApp, LaunchOptions, LeftTab, PowerStartupOptions, ViewMode};
 use eframe::egui;
 
 const USAGE: &str = "\
@@ -43,6 +43,14 @@ OPTIONS:
         --solve-thermal     Run the board-level steady-state thermal solver
         --analysis <thermal|signal|power>
                             Initial simulation mode
+        --vin <V>           Power-stage input voltage
+        --vout <V>          Power-stage output voltage
+        --iout <A>          Power-stage output current
+        --pout <W>          Power-stage output power (used if --iout is absent)
+        --fsw <HZ>          Switching frequency
+        --duty <0..1>       Operating-point duty-cycle override
+        --power-component <REF>
+                            Select an inventory component in Power Analysis
         --analyze-signal    Run the first-order microstrip signal analysis
         --waveform <PATH>   Load an LTspice CSV/TXT waveform into Power analysis
     -h, --help              Print this help
@@ -72,6 +80,7 @@ struct CliOptions {
     analysis_mode: Option<AnalysisMode>,
     analyze_signal: bool,
     waveform: Option<PathBuf>,
+    power_startup: PowerStartupOptions,
     help: bool,
     version: bool,
 }
@@ -97,6 +106,7 @@ impl Default for CliOptions {
             analysis_mode: None,
             analyze_signal: false,
             waveform: None,
+            power_startup: PowerStartupOptions::default(),
             help: false,
             version: false,
         }
@@ -155,6 +165,7 @@ fn main() -> ExitCode {
         analysis_mode: options.analysis_mode,
         analyze_signal: options.analyze_signal,
         waveform: options.waveform,
+        power_startup: options.power_startup,
     };
     let result = eframe::run_native(
         "Navelect CircuitScope",
@@ -292,19 +303,67 @@ fn parse_args(arguments: impl Iterator<Item = String>) -> Result<CliOptions, Str
             }
             "--solve-thermal" => options.solve_thermal = true,
             "--analysis" => {
-                let value = arguments
-                    .next()
-                    .ok_or_else(|| "--analysis requires 'thermal' or 'signal'".to_owned())?;
+                let value = arguments.next().ok_or_else(|| {
+                    "--analysis requires 'thermal', 'signal' or 'power'".to_owned()
+                })?;
                 options.analysis_mode = Some(match value.to_ascii_lowercase().as_str() {
                     "thermal" => AnalysisMode::Thermal,
                     "signal" | "si" => AnalysisMode::SignalIntegrity,
                     "power" => AnalysisMode::Power,
                     other => {
                         return Err(format!(
-                            "unknown analysis '{other}'; expected 'thermal' or 'signal'"
+                            "unknown analysis '{other}'; expected 'thermal', 'signal' or 'power'"
                         ));
                     }
                 });
+            }
+            "--vin" => {
+                let value = parse_finite_f64(&mut arguments, "--vin")?;
+                if value <= 0.0 {
+                    return Err("--vin must be greater than zero".to_owned());
+                }
+                options.power_startup.input_voltage_v = Some(value);
+            }
+            "--vout" => {
+                let value = parse_finite_f64(&mut arguments, "--vout")?;
+                if value <= 0.0 {
+                    return Err("--vout must be greater than zero".to_owned());
+                }
+                options.power_startup.output_voltage_v = Some(value);
+            }
+            "--iout" => {
+                let value = parse_finite_f64(&mut arguments, "--iout")?;
+                if value < 0.0 {
+                    return Err("--iout cannot be negative".to_owned());
+                }
+                options.power_startup.output_current_a = Some(value);
+            }
+            "--pout" => {
+                let value = parse_finite_f64(&mut arguments, "--pout")?;
+                if value < 0.0 {
+                    return Err("--pout cannot be negative".to_owned());
+                }
+                options.power_startup.output_power_w = Some(value);
+            }
+            "--fsw" => {
+                let value = parse_finite_f64(&mut arguments, "--fsw")?;
+                if value <= 0.0 {
+                    return Err("--fsw must be greater than zero".to_owned());
+                }
+                options.power_startup.switching_frequency_hz = Some(value);
+            }
+            "--duty" => {
+                let value = parse_finite_f64(&mut arguments, "--duty")?;
+                if !(value > 0.0 && value < 1.0) {
+                    return Err("--duty must be strictly between 0 and 1".to_owned());
+                }
+                options.power_startup.duty_cycle = Some(value);
+            }
+            "--power-component" => {
+                let value = arguments.next().ok_or_else(|| {
+                    "--power-component requires a reference designator".to_owned()
+                })?;
+                options.power_startup.component = Some(value);
             }
             "--analyze-signal" => options.analyze_signal = true,
             "--waveform" => {
@@ -518,5 +577,36 @@ mod tests {
     fn parses_power_waveform_option() {
         let options = parse(&["board.kicad_pcb", "--waveform", "ltspice.csv"]).unwrap();
         assert_eq!(options.waveform, Some(PathBuf::from("ltspice.csv")));
+    }
+
+    #[test]
+    fn parses_power_startup_conditions() {
+        let options = parse(&[
+            "board.kicad_pcb",
+            "--vin",
+            "24",
+            "--vout",
+            "12",
+            "--iout",
+            "5",
+            "--fsw",
+            "100000",
+            "--duty",
+            "0.5",
+            "--power-component",
+            "Q1",
+        ])
+        .unwrap();
+        assert_eq!(options.power_startup.input_voltage_v, Some(24.0));
+        assert_eq!(options.power_startup.output_voltage_v, Some(12.0));
+        assert_eq!(options.power_startup.output_current_a, Some(5.0));
+        assert_eq!(
+            options.power_startup.switching_frequency_hz,
+            Some(100_000.0)
+        );
+        assert_eq!(options.power_startup.duty_cycle, Some(0.5));
+        assert_eq!(options.power_startup.component.as_deref(), Some("Q1"));
+        assert!(parse(&["board.kicad_sch", "--duty", "1.5"]).is_err());
+        assert!(parse(&["board.kicad_pcb", "--vin", "0"]).is_err());
     }
 }

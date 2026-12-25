@@ -5,11 +5,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use circuitscope_analysis::{
-    ComponentInventory, ComponentRecord, Confidence, LossEntry, LossModel, LossModelKind,
-    LossSource, LtspiceWaveform, OperatingProfile, ProvenancedText, WaveformSignal,
-    build_component_inventory, estimate_loss, import_ltspice_csv, profile_presets,
+    ComponentInventory, ComponentRecord, Confidence, CurrentApplyReport, CurrentQuantity,
+    LossEntry, LossModel, LossModelKind, LossSource, LtspiceWaveform, OperatingPointEstimate,
+    OperatingProfile, ProvenancedText, TopologySource, WaveformSignal,
+    apply_operating_point_currents, build_component_inventory, component_class_map, estimate_loss,
+    estimate_operating_point, import_ltspice_csv, profile_presets,
 };
-use circuitscope_core::{Board, LoadedProject};
+use circuitscope_core::{Board, LoadedProject, SchematicNetlist};
 use eframe::egui::{self, Align, Button, Color32, FontId, Layout, RichText, Ui, vec2};
 
 use crate::theme;
@@ -18,6 +20,8 @@ use crate::widgets::{badge, secondary_button, section_label, text_dim};
 #[derive(Debug, Clone)]
 pub struct PowerAnalysisState {
     pub inventory: ComponentInventory,
+    pub netlist: Option<SchematicNetlist>,
+    pub netlist_error: Option<String>,
     pub profiles: Vec<OperatingProfile>,
     pub selected_profile: usize,
     pub losses: Vec<BTreeMap<String, LossEntry>>,
@@ -30,6 +34,7 @@ pub struct PowerAnalysisState {
     pub waveform_current: Option<usize>,
     pub last_apply: Option<PowerApplyReport>,
     pub apply_error: Option<String>,
+    pub operating_point_report: Option<CurrentApplyReport>,
 }
 
 impl PowerAnalysisState {
@@ -38,6 +43,8 @@ impl PowerAnalysisState {
         let losses = vec![BTreeMap::new(); profiles.len()];
         Self {
             inventory: build_component_inventory(project),
+            netlist: project.netlist.clone(),
+            netlist_error: project.netlist_error.clone(),
             profiles,
             selected_profile: 0,
             losses,
@@ -50,6 +57,7 @@ impl PowerAnalysisState {
             waveform_current: None,
             last_apply: None,
             apply_error: None,
+            operating_point_report: None,
         }
     }
 
@@ -275,9 +283,15 @@ pub fn show(
             );
             ui.add_space(6.0);
 
-            inventory_summary(ui, &power.inventory);
+            inventory_summary(
+                ui,
+                &power.inventory,
+                power.netlist.as_ref(),
+                power.netlist_error.as_deref(),
+            );
             ui.add_space(6.0);
             profile_section(ui, power);
+            operating_point_section(ui, power);
 
             if let Some(report) = &power.last_apply {
                 apply_report(ui, report);
@@ -351,7 +365,12 @@ pub fn show(
     outcome
 }
 
-fn inventory_summary(ui: &mut Ui, inventory: &ComponentInventory) {
+fn inventory_summary(
+    ui: &mut Ui,
+    inventory: &ComponentInventory,
+    netlist: Option<&SchematicNetlist>,
+    netlist_error: Option<&str>,
+) {
     section_label(ui, "Project understanding");
     if inventory.stats.total == 0 {
         ui.label(text_dim(
@@ -386,6 +405,29 @@ fn inventory_summary(ui: &mut Ui, inventory: &ComponentInventory) {
         ),
         10.0,
     ));
+    if let Some(netlist) = netlist {
+        let connections: usize = netlist.nets.iter().map(|net| net.nodes.len()).sum();
+        ui.label(text_dim(
+            format!(
+                "Netlist: {} nets · {connections} pin connections{}",
+                netlist.nets.len(),
+                netlist
+                    .tool
+                    .as_deref()
+                    .map(|tool| format!(" · {tool}"))
+                    .unwrap_or_default()
+            ),
+            10.0,
+        ));
+    } else if let Some(error) = netlist_error {
+        ui.label(
+            RichText::new(format!("Netlist unavailable: {error}"))
+                .font(FontId::new(9.8, egui::FontFamily::Proportional))
+                .color(theme::WARNING),
+        );
+    } else {
+        ui.label(text_dim("No schematic netlist was available.", 9.8));
+    }
     if inventory.topology_hints.is_empty() {
         ui.label(text_dim(
             "No power-stage topology hint from the component mix.",
@@ -394,28 +436,81 @@ fn inventory_summary(ui: &mut Ui, inventory: &ComponentInventory) {
     } else {
         for hint in inventory.topology_hints.iter().take(2) {
             ui.horizontal(|ui| {
+                let color = if hint.source == TopologySource::Netlist {
+                    match hint.confidence {
+                        Confidence::High => theme::SUCCESS,
+                        Confidence::Medium => theme::ACCENT,
+                        Confidence::Low => theme::WARNING,
+                    }
+                } else {
+                    theme::WARNING
+                };
                 ui.label(
                     RichText::new(&hint.topology)
                         .font(FontId::new(10.5, theme::family_semibold()))
-                        .color(theme::WARNING),
+                        .color(color),
                 );
             });
             ui.label(text_dim(
                 format!(
-                    "{} confidence · needs confirmation",
-                    hint.confidence.label()
+                    "{} · {} confidence{}",
+                    hint.source.label(),
+                    hint.confidence.label(),
+                    if hint.needs_confirmation {
+                        " · needs confirmation"
+                    } else {
+                        ""
+                    }
                 ),
                 9.8,
             ));
+            if let Some(stage) = &inventory.power_stage
+                && stage.topology.is_recognized()
+                && hint.source == TopologySource::Netlist
+            {
+                ui.label(text_dim(
+                    format!(
+                        "Input: {} · Output: {} · Switch nodes: {}",
+                        join_or_unknown(&stage.input_nets),
+                        join_or_unknown(&stage.output_nets),
+                        join_or_unknown(
+                            &stage
+                                .half_bridges
+                                .iter()
+                                .map(|bridge| bridge.switch_node.clone())
+                                .collect::<Vec<_>>()
+                        )
+                    ),
+                    9.7,
+                ));
+            }
             for evidence in &hint.evidence {
                 ui.label(text_dim(format!("• {evidence}"), 9.8));
             }
         }
     }
+    let stage_recognized = inventory
+        .power_stage
+        .as_ref()
+        .is_some_and(|stage| stage.topology.is_recognized());
     ui.label(text_dim(
-        "Topology hints use component classes/metadata only; schematic net connectivity is not reconstructed yet.",
+        if stage_recognized {
+            "Power stage recognized from KiCad netlist connectivity; operating-point calculations require independent electrical inputs."
+        } else if netlist.is_some() {
+            "Connectivity was extracted, but no supported power-stage topology was recognized; component-mix hints are shown."
+        } else {
+            "No netlist connectivity was available; topology output is limited to component-mix hints."
+        },
         9.8,
     ));
+}
+
+fn join_or_unknown(values: &[String]) -> String {
+    if values.is_empty() {
+        "unknown".to_owned()
+    } else {
+        values.join(", ")
+    }
 }
 
 fn profile_section(ui: &mut Ui, power: &mut PowerAnalysisState) {
@@ -444,65 +539,73 @@ fn profile_section(ui: &mut Ui, power: &mut PowerAnalysisState) {
                 });
         });
     });
-    power.selected_profile = selected;
+    if selected != power.selected_profile {
+        power.selected_profile = selected;
+        power.operating_point_report = None;
+    }
     ui.label(text_dim(
         "Each profile stores its own conditions and loss entries. Empty values are unknown. \
-         Switching frequency feeds switching-loss terms and ambient feeds the thermal apply; \
-         the other fields are recorded context in this slice.",
+         Switching frequency feeds switching-loss terms; voltages, current/power and duty feed \
+         the operating-point estimate; ambient feeds the thermal apply. Cooling/operating-mode \
+         text is recorded context.",
         9.8,
     ));
+    let mut changed = false;
     {
         let profile = &mut power.profiles[selected];
-        optional_value_row(
+        changed |= optional_value_row(
             ui,
             "Input V",
             &mut profile.input_voltage_v,
             spec("Input V", 0.1, 0.0, 2000.0, " V", 2),
             1.0,
         );
-        optional_value_row(
+        changed |= optional_value_row(
             ui,
             "Output V",
             &mut profile.output_voltage_v,
             spec("Output V", 0.1, 0.0, 2000.0, " V", 2),
             1.0,
         );
-        optional_value_row(
+        changed |= optional_value_row(
             ui,
             "Output I",
             &mut profile.output_current_a,
             spec("Output I", 0.1, 0.0, 10000.0, " A", 3),
             1.0,
         );
-        optional_value_row(
+        changed |= optional_value_row(
             ui,
             "Output P",
             &mut profile.output_power_w,
             spec("Output P", 0.1, 0.0, 100000.0, " W", 2),
             1.0,
         );
-        optional_value_row(
+        changed |= optional_value_row(
             ui,
             "Switching freq",
             &mut profile.switching_frequency_hz,
             spec("Switching freq", 0.1, 0.0, 10000.0, " kHz", 2),
             1000.0,
         );
-        optional_value_row(
+        changed |= optional_value_row(
             ui,
             "Duty cycle",
             &mut profile.duty_cycle,
             spec("Duty cycle", 0.01, 0.0, 1.0, "", 3),
             1.0,
         );
-        value_row(
+        changed |= value_row(
             ui,
             "Ambient",
             &mut profile.ambient_c,
             spec("Ambient", 0.5, -100.0, 200.0, " °C", 1),
         );
-        optional_text_row(ui, "Cooling", &mut profile.cooling);
-        optional_text_row(ui, "Operating mode", &mut profile.operating_mode);
+        changed |= optional_text_row(ui, "Cooling", &mut profile.cooling);
+        changed |= optional_text_row(ui, "Operating mode", &mut profile.operating_mode);
+    }
+    if changed {
+        power.operating_point_report = None;
     }
     if let Some(profile) = power.profiles.get(selected)
         && let Err(error) = profile.validate()
@@ -512,6 +615,196 @@ fn profile_section(ui: &mut Ui, power: &mut PowerAnalysisState) {
                 .font(FontId::new(10.0, egui::FontFamily::Proportional))
                 .color(theme::ERROR),
         );
+    }
+}
+
+fn operating_point_section(ui: &mut Ui, power: &mut PowerAnalysisState) {
+    let Some(stage) = power.inventory.power_stage.clone() else {
+        return;
+    };
+    if !stage.topology.is_recognized() {
+        return;
+    }
+    section_label(ui, "operating point");
+    let profile_index = power.selected_profile;
+    let Some(profile) = power.profiles.get(profile_index).cloned() else {
+        return;
+    };
+    let estimate = match estimate_operating_point(&profile, &stage) {
+        Ok(estimate) => estimate,
+        Err(error) => {
+            ui.label(text_dim(
+                "Enter input/output voltage and output current or power in the profile to estimate ideal-CCM operating currents.",
+                9.8,
+            ));
+            ui.label(
+                RichText::new(error)
+                    .font(FontId::new(9.6, egui::FontFamily::Proportional))
+                    .color(theme::TEXT_MUTED),
+            );
+            return;
+        }
+    };
+    operating_point_result(ui, &estimate, profile_index, power);
+}
+
+fn operating_point_result(
+    ui: &mut Ui,
+    estimate: &OperatingPointEstimate,
+    profile_index: usize,
+    power: &mut PowerAnalysisState,
+) {
+    ui.horizontal(|ui| {
+        badge(ui, estimate.mode.label(), theme::ACCENT);
+        ui.label(text_dim(
+            format!(
+                "Duty {:.4} · ideal {:.4} · {}",
+                estimate.duty_cycle,
+                estimate.ideal_duty_cycle,
+                estimate.topology.label()
+            ),
+            9.8,
+        ));
+    });
+    ui.label(text_dim(
+        format!(
+            "{} → {} · Vout {:.3} V · Iout {:.3} A · Iin {:.3} A · I_L bank {:.3} A",
+            estimate.input_net,
+            estimate.output_net,
+            estimate.output_voltage_v,
+            estimate.output_current_a,
+            estimate.input_current_a,
+            estimate.inductor_current_a
+        ),
+        9.9,
+    ));
+    for warning in &estimate.warnings {
+        ui.label(
+            RichText::new(format!("• {warning}"))
+                .font(FontId::new(9.6, egui::FontFamily::Proportional))
+                .color(theme::WARNING),
+        );
+    }
+    let mut groups: BTreeMap<&str, (Option<f64>, Option<f64>, &str)> = BTreeMap::new();
+    for suggestion in &estimate.component_currents {
+        let entry = groups.entry(suggestion.reference.as_str()).or_insert((
+            None,
+            None,
+            suggestion.role.as_str(),
+        ));
+        match suggestion.quantity {
+            CurrentQuantity::Rms => entry.1 = Some(suggestion.amperes),
+            CurrentQuantity::Average => entry.0 = Some(suggestion.amperes),
+        }
+    }
+    egui::CollapsingHeader::new(format!("Component current suggestions ({})", groups.len()))
+        .default_open(false)
+        .show(ui, |ui| {
+            for (reference, (average, rms, role)) in &groups {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(*reference)
+                            .font(FontId::new(10.2, theme::family_mono()))
+                            .color(theme::TEXT),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(current_suggestion_text(*average, *rms))
+                                    .font(FontId::new(9.8, theme::family_mono()))
+                                    .color(theme::TEXT_DIM),
+                            )
+                            .truncate(),
+                        );
+                    });
+                });
+                ui.label(text_dim(format!("  {role}"), 9.2));
+            }
+            for rail in &estimate.rail_currents {
+                ui.label(text_dim(
+                    format!(
+                        "{} · {} · {} A RMS ({})",
+                        rail.net, rail.role, rail.amperes, rail.formula
+                    ),
+                    9.4,
+                ));
+            }
+        });
+    egui::CollapsingHeader::new("Operating-point assumptions")
+        .default_open(false)
+        .show(ui, |ui| {
+            for assumption in &estimate.assumptions {
+                ui.label(text_dim(format!("• {assumption}"), 9.4));
+            }
+        });
+    let can_apply = !estimate.component_currents.is_empty();
+    let clicked = ui
+        .add_enabled(
+            can_apply,
+            Button::new(
+                RichText::new("Fill empty loss-model currents")
+                    .font(FontId::new(11.2, theme::family_semibold()))
+                    .color(theme::TEXT),
+            )
+            .fill(theme::CARD_HOVER)
+            .stroke(egui::Stroke::new(1.0, theme::BORDER_STRONG))
+            .corner_radius(7)
+            .min_size(vec2(0.0, 28.0)),
+        )
+        .clicked();
+    if clicked {
+        let classes = component_class_map(&power.inventory.components);
+        if let Some(losses) = power.losses.get_mut(profile_index) {
+            let report = apply_operating_point_currents(estimate, &classes, losses);
+            power.operating_point_report = Some(report);
+            power.apply_error = None;
+        }
+    }
+    ui.label(text_dim(
+        "The fill action only writes empty current fields in model-estimated entries. Manual values, LTspice waveform entries and non-zero existing fields are preserved.",
+        9.4,
+    ));
+    if let Some(report) = &power.operating_point_report {
+        ui.label(
+            RichText::new(format!(
+                "Current fill: {} field(s) set · {} preserved/skipped",
+                report.applied.len(),
+                report.skipped.len()
+            ))
+            .font(FontId::new(9.7, egui::FontFamily::Proportional))
+            .color(if report.applied.is_empty() {
+                theme::TEXT_DIM
+            } else {
+                theme::SUCCESS
+            }),
+        );
+        if !report.applied.is_empty() || !report.skipped.is_empty() {
+            egui::CollapsingHeader::new("Current-fill details")
+                .default_open(false)
+                .show(ui, |ui| {
+                    for entry in &report.applied {
+                        ui.label(text_dim(
+                            format!("{}: {:.4} A {}", entry.reference, entry.amperes, entry.role),
+                            9.3,
+                        ));
+                    }
+                    for entry in &report.skipped {
+                        ui.label(text_dim(
+                            format!("{}: {}", entry.reference, entry.reason),
+                            9.3,
+                        ));
+                    }
+                });
+        }
+    }
+}
+
+fn current_suggestion_text(average: Option<f64>, rms: Option<f64>) -> String {
+    match (average, rms) {
+        (Some(average), Some(rms)) => format!("avg {average:.3} A · RMS {rms:.3} A"),
+        (None, Some(rms)) => format!("RMS {rms:.3} A"),
+        (Some(average), None) => format!("avg {average:.3} A"),
+        (None, None) => "—".to_owned(),
     }
 }
 
@@ -692,6 +985,28 @@ fn component_details(ui: &mut Ui, component: &ComponentRecord) {
                 );
             }
         });
+    }
+    if !component.connections.is_empty() {
+        egui::CollapsingHeader::new(format!("Net connections ({})", component.connections.len()))
+            .default_open(false)
+            .show(ui, |ui| {
+                for connection in &component.connections {
+                    let function = connection
+                        .pin_function
+                        .as_deref()
+                        .filter(|value| !value.is_empty())
+                        .map(|value| format!(" ({value})"))
+                        .unwrap_or_default();
+                    ui.label(
+                        RichText::new(format!(
+                            "pin {}{function} → {}",
+                            connection.pin, connection.net
+                        ))
+                        .font(FontId::new(9.5, theme::family_mono()))
+                        .color(theme::TEXT_DIM),
+                    );
+                }
+            });
     }
 }
 

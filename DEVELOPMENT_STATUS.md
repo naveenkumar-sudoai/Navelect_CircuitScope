@@ -2,7 +2,8 @@
 
 **Version:** 0.1.0 (Power-analysis preview)<br>
 **Status date:** 2026-12-25<br>
-**Primary environment:** Fedora Linux 44, Rust stable 1.101.0, Mesa llvmpipe software Vulkan
+**Primary environment:** Fedora Linux 44, Rust stable 1.101.0, `kicad-cli`
+10.0.9, Mesa llvmpipe software Vulkan
 
 ## Summary
 
@@ -12,10 +13,12 @@ user inspect the actual board interactively in 2D and 3D. The current analysis
 slice adds an own steady-state board-plane thermal solver, a first-order
 microstrip signal-integrity model, automatic component inventory with
 provenance, operating profiles, first-order component loss models, LTspice
-waveform import and a loss-to-thermal workflow. These are deliberately narrow
-models with explicit limits; schematic connectivity, datasheet content,
-full 3D thermal/CFD, EM, parasitic and current-density analysis are not
-implemented.
+waveform import and a loss-to-thermal workflow. KiCad schematic connectivity is
+now extracted through `kicad-cli`, component pin/net data is attached to the
+inventory, and supported four-switch/synchronous power stages are recognized
+from that connectivity with ideal-CCM operating-point estimates. These are
+deliberately narrow models with explicit limits; datasheet content, full 3D
+thermal/CFD, EM, parasitic and current-density analysis are not implemented.
 
 The Phase 1 foundation is usable. It is not a completed product.
 
@@ -39,6 +42,9 @@ The Phase 1 foundation is usable. It is not a completed product.
   - KiCad 10 net names and legacy numeric net tables.
 - Structural audit and import findings.
 - Project, schematic and BOM file discovery.
+- Optional KiCad-schematic netlist export through `kicad-cli`, parsed into a
+  provenance-labelled component/net/pin graph. Missing or failing `kicad-cli`
+  is reported without blocking board/schematic/BOM import.
 - Schematic symbol/property import (`in_bom`, `on_board`, `dnp`, value,
   footprint, MPN, manufacturer, datasheet, LCSC and arbitrary properties).
 - BOM import for CSV/TSV and spreadsheets (XLSX/XLSM/XLS/ODS), including
@@ -148,7 +154,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 
 - Project understanding:
   - schematic placeable symbols and properties are imported with source file;
-  - BOM CSV/TSV/XLSX rows are imported with column/sheet provenance;
+  - BOM CSV/TSV/XLSX/XLSM/XLS/ODS rows are imported with column/sheet provenance;
   - board footprints, schematic symbols and BOM rows are merged by reference
     into one component record;
   - identity fields (value, footprint, MPN, manufacturer, datasheet, LCSC,
@@ -156,20 +162,22 @@ The Phase 1 foundation is usable. It is not a completed product.
     missing-field warnings;
   - component classes are inferred from reference prefixes, metadata and
     custom properties, with confidence and classification basis;
-  - power-topology candidates are emitted as `Four-switch buck-boost /
-    full-bridge`, `Dual active bridge`, etc. only from component mix and
-    metadata. They always carry low/medium confidence, evidence and a
-    "needs confirmation" marker;
-  - explicit limitations state that schematic net connectivity and datasheet
-    contents are not reconstructed.
+  - KiCad schematic connectivity is extracted through the optional `kicad-cli`
+    netlister and imported as components, nets and pin functions; component
+    pin/net connections are attached to the inventory;
+  - recognized connectivity-backed topologies currently cover four-switch
+    buck-boost and synchronous buck/boost (high/low switches, switch nodes,
+    inductors, input/output rails); component-mix hints remain the fallback
+    when connectivity is absent or no supported stage is recognized;
+  - datasheet contents and provider lookups are still not fetched/parsed.
 - Operating profiles:
   - five named session profiles; electrical fields start empty and are
     validated for finiteness, sign and duty range;
   - per-profile component loss-entry maps; switching frequency, duty cycle,
     ambient, cooling and operating mode are editable;
-  - switching frequency feeds switching-loss terms and ambient feeds the
-    thermal apply; other fields are recorded context and do not derive
-    currents or convection yet;
+  - switching frequency feeds switching-loss terms, voltages/output current or
+    power/duty feed the operating-point estimate and ambient feeds the thermal
+    apply; cooling/operating-mode text is recorded context;
   - profiles are not persisted to disk yet.
 - Component loss models:
   - manual watt value;
@@ -208,6 +216,49 @@ The Phase 1 foundation is usable. It is not a completed product.
   - component-level loss models are first-order and carry completeness/limit
     flags; they are not device sign-off.
 
+### Schematic connectivity, topology and ideal-CCM operating point
+
+- Connectivity:
+  - `kicad-cli sch export netlist --format kicadsexpr` is invoked as an
+    optional external process; `CIRCUITSCOPE_KICAD_CLI` can override the
+    executable;
+  - root-schematic resolution prefers the board/project stem, then a single
+    schematic or the only schematic not referenced as a sub-sheet;
+  - the parsed graph stores components, pins, pin functions/types, net
+    classes, net codes, component fields and properties;
+  - missing `kicad-cli`, ambiguous roots, annotation warnings and parse errors
+    are surfaced without blocking board/schematic/BOM import.
+- Topology recognition:
+  - MOSFET/IGBT gate/drain/source (or gate/collector/emitter) terminals are
+    read from pin functions; complementary high-side source/low-side drain
+    nets form legs;
+  - inductors connected to legs are used to distinguish four-switch
+    buck-boost, synchronous buck and synchronous boost; unresolved direction
+    remains an explicit unresolved topology;
+  - multiple half-bridges without a bridging inductor remain a labelled
+    full-bridge/dual-half-bridge hypothesis;
+  - parallel/ambiguous devices and unsupported diode/transformer stages are
+    reported rather than silently reduced.
+- Operating-point estimation:
+  - ideal-CCM equations derive duty, input current, total inverter/inductor
+    current, per-switch RMS/average current and the pulsating input/output
+    capacitor-bank RMS current;
+  - four-switch buck-boost mode is selected from specified Vin/Vout; transition
+    mode is rejected;
+  - manual duty overrides are preserved with a comparison warning; Pout can
+    derive output current, with consistency warnings when both are supplied;
+  - parallel main inductors are reported and split equally with an explicit
+    assumption;
+  - "Fill empty loss-model currents" writes only empty current fields in
+    model-estimated entries; manual values, LTspice waveform entries and
+    non-zero current overrides are preserved.
+- UI/CLI:
+  - Power Analysis now shows netlist counts, connectivity-backed topology
+    evidence, pin/net connections per component and an operating-point section;
+  - CLI can load initial power conditions with `--vin`, `--vout`, `--iout`,
+    `--pout`, `--fsw`, `--duty` and select a schematic-only inventory part
+    with `--power-component`.
+
 ### Platform/operations
 
 - Background import thread (UI is not blocked by parsing).
@@ -220,21 +271,23 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 79 tests
+cargo test --workspace --locked      # 95 tests
 ```
 
 Current count after the last additions:
 
 - `cs-core`: 6 tests.
-- `cs-kicad` unit tests: 10 (including schematic/BOM/CSV/XLSX); deterministic
+- `cs-kicad` unit tests: 14 (including schematic/BOM/CSV/XLSX and netlist
+  export/parser/root resolution); deterministic
   integration tests: 6.
-- `cs-analysis`: 28 tests (4 thermal, 10 signal-integrity/geometry, 2 component
-  inventory, 12 operating/loss/LTspice-waveform).
-- `cs-app` library tests: 22.
-- Binary/CLI tests: 7.
-- **Total: 79**. The optional external-board integration test is one of those
-  tests; it returns early when `CIRCUITSCOPE_REFERENCE_PCB` is not set, then
-  asserts imported counts and connectivity when it is set.
+- `cs-analysis`: 38 tests (4 thermal, 10 signal-integrity/geometry, 3 component
+  inventory, 3 power-stage recognition, 6 operating-point, 6 operating/loss and
+  6 LTspice-waveform).
+- `cs-app` library tests: 23.
+- Binary/CLI tests: 8.
+- **Total: 95**. Optional external-board and external-power-board tests are
+  included; they return early unless `CIRCUITSCOPE_REFERENCE_PCB` or
+  `CIRCUITSCOPE_REFERENCE_POWER_BOARD` is set.
 
 Tests cover:
 
@@ -242,6 +295,7 @@ Tests cover:
 - layer/stackup/footprint/pad/track/via/zone parsing;
 - schematic symbol/property parsing and BOM CSV/TSV/XLSX parsing, reference
   ranges and header/sheet detection;
+- KiCad netlist component/net/pin parsing and root-schematic resolution;
 - KiCad 10 and legacy net resolution;
 - project discovery and malformed-project handling;
 - outline stitching/open-chain detection;
@@ -258,14 +312,20 @@ Tests cover:
   rejection, stackup extraction and partial reference-plane warning;
 - selected-net resolution and app-level signal-analysis wiring;
 - component inventory merging/provenance/conflicts, classification confidence,
-  duplicate board references and topology-hint confirmation;
+  duplicate board references, pin/net attachment and topology-hint fallback;
+- connectivity-backed four-switch buck-boost and synchronous buck/boost
+  recognition;
+- ideal-CCM operating-point currents (buck/boost modes, manual duty, output
+  power derivation, equal-share parallel inductors, rejected transition mode)
+  and the manual/LTspice-preserving current-fill behavior;
 - operating-profile validation/presets, MOSFET/diode/passive loss breakdowns
   and partial-result/negative-input handling;
 - LTspice CSV/TSV/semicolon parsing, monotonic-time validation, signed power
   and signal metrics, including the synthetic public fixture;
 - Power Analysis state, V×I assignment, loss-to-thermal replacement/ambient,
   unmatched-component reporting and Document-level switch-to-Thermal solve;
-- CLI parsing for `--analysis power` and `--waveform`.
+- CLI parsing for `--analysis power`, `--waveform` and power operating
+  conditions/component selection.
 
 External-board smoke/regression checks (`CIRCUITSCOPE_REFERENCE_PCB`) were run
 against:
@@ -313,14 +373,23 @@ Real-board checks run through the application at this snapshot:
   2346-cell board-plane case with one 0.215 W source: 42.77–49.51 °C, average
   44.19 °C. This validates the UI wiring and loss-to-thermal handoff; the
   synthetic waveform on a capacitor is not a device-accuracy claim.
+- **Connectivity, topology and operating point, 4-switch buck-boost:**
+  `kicad-cli` 10.0.9 exported 90 nets and 427 pin connections. The recognizer
+  identified the Q1/Q2 input leg at `/HS-1`, the Q4/Q3 output leg at `/HS-2`,
+  L1/L2 bridging inductors, input `VIN+` and output `VOUT+` as a high-confidence
+  "Four-switch buck-boost". With 24 V → 12 V at 5 A, the ideal model gives
+  duty 0.5, input current 2.5 A and 5 A total inductor current; a 2.5 A
+  equal-share estimate per parallel inductor is explicitly labelled. The empty
+  placeholder PCB means no thermal result is claimed.
 
 Additional verification in the handoff environment:
 
 - `cargo check --workspace --locked` with `RUSTFLAGS="-D warnings"` completed
   cleanly.
 - A final release build (`cargo build --release --locked -p circuitscope`)
-  containing the power-analysis and prior analysis slices completed and was
-  installed to `~/.local`. `cargo test --workspace --locked` passed all 79 tests.
+  containing the connectivity/topology/operating-point and prior analysis
+  slices completed and was
+  installed to `~/.local`. `cargo test --workspace --locked` passed all 95 tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
   desktop entry passes `desktop-file-validate`. The installed launcher uses
@@ -329,7 +398,9 @@ Additional verification in the handoff environment:
   The installed release binary reported version 0.1.0 and completed installed
   `--screenshot` runs for signal integrity (`--analysis signal
   --analyze-signal`) and Power Analysis (`--analysis power --waveform` on the
-  synthetic fixture) on the SGP40-D-R4 board with exit code 0.
+  synthetic fixture) on the SGP40-D-R4 board, plus a connectivity/topology
+  Power Analysis run on the four-switch project with `--vin 24 --vout 12
+  --iout 5 --fsw 100000 --power-component Q1`, all with exit code 0.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -340,6 +411,10 @@ Additional verification in the handoff environment:
   component, importing via `--waveform`, clicking Use V×I, assigning the loss to
   the active profile, clicking Apply losses & solve thermal and observing the
   mode switch plus solved thermal result.
+  The new operating-point fill button and connectivity/OP panel controls were
+  not pointer-verified in the final pass because synthetic clicks were not
+  consistently delivered in the current X11 session; their engine/state logic
+  is covered by tests. This remains a manual desktop QA item.
   The remaining untested gestures are listed in
   [docs/VALIDATION.md](docs/VALIDATION.md).
 - An isolated Rust stable 1.101.0 toolchain supplied rustfmt 1.12.0 and
@@ -361,6 +436,9 @@ captured for:
 - Power analysis: four-switch schematic inventory, SGP40 component/provenance
   detail, loss editor, LTspice waveform mapping, V×I assignment and the
   resulting Thermal solve;
+- connectivity/topology/operating-point: four-switch netlist summary,
+  high-confidence four-switch topology evidence, input/output/switch-node
+  identification and 24 V→12 V / 5 A condition fields;
 - 4-layer `sneaky_assistant` board: 2D and 3D exploded stack;
 - valid empty board;
 - bad path error state.
@@ -375,14 +453,18 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 
 ## Not implemented
 
-- Schematic net connectivity/netlist extraction (symbols and properties are
-  parsed; connectivity and logical circuit structure are still missing).
+- Native (non-KiCad) schematic netlist extraction; currently connectivity
+  requires `kicad-cli`. Automatic recognition of diode-rectified,
+  transformer-isolated, parallel-device and multi-stage/ambiguous networks,
+  and operating-point transition mode.
 - `.kicad_pro` semantic settings (net classes, text variables, design-rule
   overrides) beyond JSON validation and file discovery.
 - LCSC/JLCPCB/provider lookups; imported LCSC fields are display-only.
 - Datasheet fetching/content parsing, a persistent component database/cache
   and SPICE model handling.
-- Automatic topology confirmation and rating-aware operating-point derivation.
+- Rating/datasheet-aware operating-point derivation beyond the current
+  user-condition ideal-CCM estimator, and confirmation controls for ambiguous
+  topology/rail roles.
 - Temperature-dependent loss models, inductor AC/core loss, capacitor
   bias/temperature/ESR-frequency models and MOSFET body-diode/reverse-recovery
   modeling.
@@ -416,9 +498,9 @@ compositing were exercised; performance on real GPUs is not benchmarked.
    sessions may not support it.
 8. No CI, signing or release packaging.
 9. The provided 4-switch reference board is an empty placeholder. Its
-   schematics and XLSX BOM were used for inventory validation, but no
-   connectivity or thermal result is possible; thermal validation used other
-   boards.
+   schematics and XLSX BOM were used for connectivity, topology, operating-point
+   and inventory validation, but no thermal result is possible; thermal
+   validation used other boards.
 10. The thermal solver is a board-plane model. It reports no junction, package
     or case temperature; temperatures can look high without package/radiation
     paths, and must not be read as safe operating temperatures.
@@ -430,9 +512,11 @@ compositing were exercised; performance on real GPUs is not benchmarked.
     layers have no signal-integrity result in this slice.
 13. The default source/load/rise-time values in the SI panel are illustrative
     inputs; they are not derived from a device model or circuit simulation.
-14. Topology hypotheses are component-mix heuristics because schematic
-    connectivity is not yet parsed. They must not drive automatic currents,
-    losses or safety conclusions without user confirmation.
+14. Connectivity-backed topology recognition handles complementary MOSFET/IGBT
+    four-switch and synchronous buck/boost stages; diode-rectified,
+    transformer-isolated, parallel-device and multi-stage networks remain
+    component-mix/unresolved cases. The ideal-CCM operating point assumes
+    ripple-free currents and does not model four-switch transition mode.
 15. Component loss models are first-order and require user/imported data.
     Operating profiles, values and loss entries are session-only, start
     empty, and do not infer currents from component ratings.
@@ -449,10 +533,10 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 1. Add formatting/tests/build CI and Fedora release packaging.
 2. Complete or formally narrow the STEP/VRML 3D-model milestone.
 3. Split project data from workspace UI state in preparation for project files.
-4. Continue Phase 2: schematic connectivity/netlist extraction, datasheet
-   content retrieval, provider adapters and a persistent component database/
-   cache. Derive circuit currents/losses only after connectivity and user
-   confirmation.
+4. Continue Phase 2: additional connectivity-backed topologies and
+   confirmation controls, datasheet content retrieval, provider adapters and a
+   persistent component database/cache; extend operating point beyond ideal CCM
+   with ripple/transition/data-sheet-aware models.
 5. Persist operating profiles, component evidence and loss entries; move
    LTspice file parsing and solver work to background jobs; then design the
    generic solver-adapter contract and run a KiTherm feasibility spike with

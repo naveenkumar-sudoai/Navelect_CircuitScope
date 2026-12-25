@@ -22,5 +22,5 @@ pub mod view3d;
 pub mod widgets;
 pub mod workspace;
 
-pub use app::{CircuitScopeApp, LaunchOptions};
+pub use app::{CircuitScopeApp, LaunchOptions, PowerStartupOptions};
 pub use workspace::{LeftTab, ViewMode};

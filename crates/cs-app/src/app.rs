@@ -25,6 +25,29 @@ use crate::view3d::ViewPreset;
 use crate::widgets::{accent_button, ghost_button, toggle_button};
 use crate::workspace::{LeftTab, ViewMode};
 
+#[derive(Debug, Clone, Default)]
+pub struct PowerStartupOptions {
+    pub input_voltage_v: Option<f64>,
+    pub output_voltage_v: Option<f64>,
+    pub output_current_a: Option<f64>,
+    pub output_power_w: Option<f64>,
+    pub switching_frequency_hz: Option<f64>,
+    pub duty_cycle: Option<f64>,
+    pub component: Option<String>,
+}
+
+impl PowerStartupOptions {
+    pub fn is_empty(&self) -> bool {
+        self.input_voltage_v.is_none()
+            && self.output_voltage_v.is_none()
+            && self.output_current_a.is_none()
+            && self.output_power_w.is_none()
+            && self.switching_frequency_hz.is_none()
+            && self.duty_cycle.is_none()
+            && self.component.is_none()
+    }
+}
+
 pub struct LaunchOptions {
     pub project: Option<PathBuf>,
     pub view: ViewMode,
@@ -44,6 +67,7 @@ pub struct LaunchOptions {
     pub analysis_mode: Option<AnalysisMode>,
     pub analyze_signal: bool,
     pub waveform: Option<PathBuf>,
+    pub power_startup: PowerStartupOptions,
 }
 
 enum LoadState {
@@ -96,6 +120,7 @@ pub struct CircuitScopeApp {
     initial_analysis_mode: Option<AnalysisMode>,
     initial_analyze_signal: bool,
     initial_waveform: Option<PathBuf>,
+    initial_power_startup: PowerStartupOptions,
     initial_display_pending: bool,
     frame_index: u64,
 }
@@ -128,7 +153,8 @@ impl CircuitScopeApp {
             || options.solve_thermal
             || options.analysis_mode.is_some()
             || options.analyze_signal
-            || options.waveform.is_some();
+            || options.waveform.is_some()
+            || !options.power_startup.is_empty();
         let mut app = Self {
             document: None,
             view_mode: options.view,
@@ -153,6 +179,7 @@ impl CircuitScopeApp {
             initial_analysis_mode: options.analysis_mode,
             initial_analyze_signal: options.analyze_signal,
             initial_waveform: options.waveform,
+            initial_power_startup: options.power_startup,
             initial_display_pending,
             frame_index: 0,
         };
@@ -306,6 +333,12 @@ impl CircuitScopeApp {
                             ));
                         }
                     }
+                    if !self.initial_power_startup.is_empty() {
+                        launch_errors.extend(apply_power_startup(
+                            &mut document,
+                            &self.initial_power_startup,
+                        ));
+                    }
                     self.initial_display_pending = false;
                 }
                 if apply_initial {
@@ -316,7 +349,8 @@ impl CircuitScopeApp {
                         || self.initial_solve_thermal
                         || self.initial_analysis_mode.is_some()
                         || self.initial_analyze_signal
-                        || self.initial_waveform.is_some();
+                        || self.initial_waveform.is_some()
+                        || !self.initial_power_startup.is_empty();
                     self.left_tab = self.initial_tab.unwrap_or(if analysis_flags {
                         LeftTab::Analysis
                     } else {
@@ -837,6 +871,38 @@ impl eframe::App for CircuitScopeApp {
     }
 }
 
+fn apply_power_startup(document: &mut Document, startup: &PowerStartupOptions) -> Vec<String> {
+    let mut errors = Vec::new();
+    if startup.is_empty() {
+        return errors;
+    }
+    document.analysis.mode = AnalysisMode::Power;
+    let profile = &mut document.analysis.power.profiles[0];
+    profile.input_voltage_v = startup.input_voltage_v;
+    profile.output_voltage_v = startup.output_voltage_v;
+    profile.output_current_a = startup.output_current_a;
+    profile.output_power_w = startup.output_power_w;
+    profile.switching_frequency_hz = startup.switching_frequency_hz;
+    profile.duty_cycle = startup.duty_cycle;
+    if let Some(component) = startup.component.as_deref() {
+        let reference = component.trim().to_ascii_uppercase();
+        if document
+            .analysis
+            .power
+            .inventory
+            .component(&reference)
+            .is_some()
+        {
+            document.analysis.power.selected_component = Some(reference);
+        } else {
+            errors.push(format!(
+                "Power component `{component}` was not found in the project inventory."
+            ));
+        }
+    }
+    errors
+}
+
 fn choose_drop_path(paths: &[PathBuf]) -> Option<PathBuf> {
     if paths.is_empty() {
         return None;
@@ -1058,5 +1124,39 @@ mod tests {
             choose_drop_path(&paths).unwrap(),
             PathBuf::from("/tmp/project.kicad_pro")
         );
+    }
+
+    #[test]
+    fn power_startup_populates_nominal_profile_and_selects_inventory_part() {
+        let mut document = Document::new(fixture_project());
+        let startup = PowerStartupOptions {
+            input_voltage_v: Some(24.0),
+            output_voltage_v: Some(12.0),
+            output_current_a: Some(5.0),
+            output_power_w: None,
+            switching_frequency_hz: Some(100_000.0),
+            duty_cycle: Some(0.5),
+            component: Some("C1".to_owned()),
+        };
+        let errors = apply_power_startup(&mut document, &startup);
+        assert!(errors.is_empty());
+        assert_eq!(document.analysis.mode, AnalysisMode::Power);
+        let profile = &document.analysis.power.profiles[0];
+        assert_eq!(profile.input_voltage_v, Some(24.0));
+        assert_eq!(profile.output_voltage_v, Some(12.0));
+        assert_eq!(profile.output_current_a, Some(5.0));
+        assert_eq!(profile.duty_cycle, Some(0.5));
+        assert_eq!(
+            document.analysis.power.selected_component.as_deref(),
+            Some("C1")
+        );
+
+        let missing = PowerStartupOptions {
+            component: Some("DOES_NOT_EXIST".to_owned()),
+            ..PowerStartupOptions::default()
+        };
+        let errors = apply_power_startup(&mut document, &missing);
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].contains("DOES_NOT_EXIST"));
     }
 }

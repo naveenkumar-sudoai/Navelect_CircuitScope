@@ -3,8 +3,9 @@
 > Status: implemented foundation plus the first first-order analysis and
 > power-understanding slices (0.1.0). `cs-analysis` contains the board-plane
 > thermal solver, first-order microstrip signal integrity, component
-> reconciliation/classification, operating profiles, loss models and LTspice
-> waveform normalization. Full 3D/CFD/EM solvers remain planned. Last reviewed
+> reconciliation/classification, KiCad-netlist topology recognition,
+> ideal-CCM operating-point estimation, loss models and LTspice waveform
+> normalization. Full 3D/CFD/EM solvers remain planned. Last reviewed
 > 2026-12-25.
 
 ## 1. System overview
@@ -31,7 +32,7 @@ tested without starting a window.
                                  │
                                  ├──────────────► cs-analysis
                                  │               thermal + microstrip SI
-                                 │               + component/loss engines
+                                 │               + connectivity/topology/loss engines
                                  │               (no UI, first-party models)
                                  │
                                  ▼
@@ -62,6 +63,8 @@ UI-independent data. Public modules:
 - `project` — `LoadedProject` (resolved files + `Board`) and file summary.
 - `schematic` — raw schematic symbol/property inventory.
 - `bom` — raw BOM tables (columns, rows, parsed references, source sheet).
+- `netlist` — parsed KiCad schematic connectivity: components, nets, pins and
+  connection helpers.
 
 Design constraints:
 
@@ -98,6 +101,9 @@ Key model conventions:
   footprints, MPN/manufacturer/datasheet/LCSC and arbitrary properties).
 - `bom` — CSV/TSV/XLSX BOM import with header detection, sheet selection and
   designator-list/range expansion.
+- `netlist` — resolves a root schematic, invokes optional
+  `kicad-cli sch export netlist` (`CIRCUITSCOPE_KICAD_CLI` override), parses
+  the S-expression netlist and reports tool/annotation warnings.
 - `outline` — reconstructs `Edge.Cuts` loops by stitching line/arc/polygon
   segments with quantised endpoint matching and reports open chains.
 
@@ -118,6 +124,9 @@ Import pipeline:
 10. Parse discovered schematic files and BOM files into raw inventories.
     Schematic/BOM parse failures become warnings/findings and never block the
     board import.
+11. When a unique root schematic and `kicad-cli` are available, export and
+    parse schematic connectivity. Extraction failures become findings and do
+    not block the board import.
 
 Explicitly supported/reported:
 
@@ -132,6 +141,8 @@ Explicitly supported/reported:
 - Schematic placed symbols, properties, `in_bom`/`on_board`/`dnp` flags.
 - BOM columns/rows for CSV, TSV and spreadsheets; designator ranges such as
   `R1-R3` are expanded.
+- Schematic netlist components/nets/pins, pin functions and types; annotations
+  and extraction warnings are retained.
 - 3D model references (path, offset, scale, rotate) without tessellation.
 - Curves are sampled; unsupported constructs are reported rather than causing
   the whole board to fail.
@@ -145,7 +156,8 @@ Limitations recorded in findings/UI:
 - Numeric net codes not found in a legacy table are reported as unresolved.
 - Zone fills not present in a refilled file are reported.
 - Schematic net connectivity and full logical circuit extraction are not
-  reconstructed in this slice.
+  done natively; the current implementation depends on KiCad's own netlister
+  and reports when that is unavailable.
 
 ### `crates/cs-analysis`
 
@@ -174,6 +186,14 @@ The current slice contains:
   emits topology hypotheses. Topology is based on component mix and metadata,
   not schematic connectivity; every hypothesis requires confirmation and
   carries evidence and confidence.
+- `power_stage` — recognizes supported non-isolated power stages from
+  component pin/net connectivity: complementary high/low switch legs,
+  inductors at switch nodes, four-switch buck-boost and synchronous
+  buck/boost. Unsupported or ambiguous networks remain explicit.
+- `operating_point` — ideal-CCM current/duty estimates from a recognized stage
+  and user terminal conditions, plus a conservative current-fill operation
+  that only writes empty model-estimated loss fields and preserves manual or
+  LTspice entries.
 - `power` — operating profiles, first-order component loss models, and LTspice
   CSV/TXT waveform import with trapezoidal mean/RMS/signed-average-V×I
   metrics. Loss application replaces board-part thermal powers and ambient
@@ -196,7 +216,7 @@ Application modules:
 | `document.rs` | Open project workspace state: layer visibility, selection, net highlight, measurement, cameras, cached render data, current GPU scene |
 | `analysis.rs` | Analysis mode/thermal state, thermal readiness and solve dispatch, thermal overlay/result panel, power-state ownership/dispatch |
 | `signal_ui.rs` | Selected-net signal state, microstrip extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
-| `power_ui.rs` | Power project-summary/inventory UI, component/provenance inspection, operating profiles, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
+| `power_ui.rs` | Power project-summary/netlist counts, connectivity-backed topology evidence, component/provenance/pin-net inspection, operating profiles/operating-point estimate, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
 | `shapes.rs` | Backwards-compatible re-export of `cs-core::pad_geometry` for 2D/3D pads |
 | `view2d.rs` | 2D camera, painting, layer composition, labels, thermal heatmap, picking, measurement, 2D selection |
@@ -322,6 +342,9 @@ and permits future result volumes/meshes to reuse the same path.
   Egui context repaint requests wake the UI.
 - Board, schematic and BOM import run inside that project-load job; schematic/
   BOM parse problems become warnings/findings and never discard a valid board.
+- When schematics exist the same job resolves a root schematic and invokes
+  optional `kicad-cli` for netlist extraction. Missing KiCad or annotation
+  warnings become findings; the board import still succeeds.
 - A new import replaces the previous receiver; stale work cannot overwrite the
   current document.
 - The sidebar/inspector/canvas all run on the UI thread and only read immutable
@@ -335,9 +358,9 @@ and permits future result volumes/meshes to reuse the same path.
   screenshot callback, saves RGBA8 PNG with the `image` crate and closes the
   window. It is a QA hook, not an analysis feature.
 - The LTspice waveform file picker/parse and the thermal/loss application are
-  currently synchronous on the UI thread. They are small for the tested files,
-  but very large waveforms and long external solves need a future job/cancel
-  path.
+  currently synchronous on the UI thread. The ideal-CCM operating-point
+  calculation is also synchronous and cheap. Very large waveforms and long
+  external solves still need a future job/cancel path.
 
 There is no async runtime or network client in the core path.
 
@@ -379,7 +402,8 @@ Computed thermal/SI/power-loss results stay separate from file and geometry
 facts and keep their model assumptions/warnings. Component fields show their
 source and source detail, conflicts between sources are flagged, loss entries
 label their origin (manual, model estimate or LTspice waveform), and topology
-hints carry evidence/confidence plus a confirmation requirement. A general
+hints carry evidence/confidence plus a confirmation requirement. Netlist
+provenance retains the exporting tool and any annotation warnings. A general
 persisted provenance record for solver/model identity/version and complete run
 conditions is still future work.
 
@@ -409,12 +433,12 @@ exist today: `cs-core`, `cs-kicad`, `cs-analysis` and `cs-app`.
 |---|---|---|
 | Application shell | `cs-app` | present |
 | UI/workspace manager | `cs-app` | present, basic layouts |
-| KiCad importer | `cs-kicad` | present (board geometry, schematic symbol inventory, CSV/TSV/XLSX BOM; no schematic netlist) |
+| KiCad importer | `cs-kicad` | present (board geometry, schematic symbol inventory, BOM, optional `kicad-cli` netlist; no native netlister) |
 | PCB geometry engine | `cs-core` + `cs-app::polygon` | present, incremental |
 | Component intelligence | `cs-kicad` raw import + `cs-analysis` reconciliation + `cs-app` UI | partial (provenance/classification/topology hints; no schematic connectivity, datasheet content or persistent component DB) |
 | Datasheet retrieval | `cs-components` adapters planned | partial (datasheet URLs imported when present; no fetch/parse) |
-| Operating conditions | `cs-analysis` profiles + `cs-app` editor | partial (per-session profiles and loss entries; no persistence) |
-| Electrical analysis | `cs-analysis` | partial (ideal lossless transmission line and first-order component loss models; no circuit simulator) |
+| Operating conditions | `cs-analysis` profiles + `cs-app` editor | partial (per-session profiles, ideal-CCM operating point and loss entries; no persistence) |
+| Electrical analysis | `cs-analysis` | partial (ideal lossless transmission line, ideal-CCM currents and first-order component losses; no circuit simulator) |
 | Thermal analysis | `cs-analysis` (board plane); full 3D adapter future | partial (steady-state 2D board plane) |
 | Current/return path | `cs-current` planned | Phase 4 |
 | Parasitic extraction | `cs-parasitics` planned | Phase 5 |
@@ -471,15 +495,16 @@ Adapters must not claim a result is valid beyond its model. See
    KiCad 6–10 installations, not only the two synthetic fixtures.
 7. **No CI yet.** Add formatting, tests, and Linux packaging checks before
    expanding the feature surface.
-8. **First-order analysis models can be over-read.** The board-plane thermal
-   and lossless-microstrip results are intentionally narrow; keep their labels,
-   assumptions and limits attached to every view and validate before extending
-   them.
-9. **Component/topology intelligence is heuristic until schematic connectivity
-   is parsed.** Do not derive operating currents, switching activity or losses
-   from the topology hint automatically; the current hint is evidence for the
-   user to confirm. Datasheet content and a persistent component library/cache
-   are also still missing.
+8. **First-order analysis models can be over-read.** The board-plane thermal,
+   lossless-microstrip and ideal-CCM operating-point results are intentionally
+   narrow; keep their labels, assumptions and limits attached to every view
+   and validate before extending them.
+9. **Connectivity/topology recognition has a real external dependency and
+   limited coverage.** Netlist extraction requires `kicad-cli`; recognized
+   stages currently cover four-switch buck-boost and synchronous buck/boost.
+   Component-mix fallback hints and unresolved half-bridge cases must not drive
+   automatic currents/losses without confirmation. Datasheet content and a
+   persistent component library/cache are still missing.
 
 ## 10. Related documents
 

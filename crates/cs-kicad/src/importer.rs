@@ -12,6 +12,7 @@ use circuitscope_core::{
 use thiserror::Error;
 
 use crate::bom::import_boms;
+use crate::netlist::{export_netlist, resolve_root_schematic};
 use crate::outline::derive_outline;
 use crate::schematic::import_schematics;
 use crate::sexpr::{SExpr, SList, parse};
@@ -82,6 +83,17 @@ pub fn import_project(path: impl AsRef<Path>) -> Result<LoadedProject, ImportErr
     let bom_files = find_bom_files(&root);
     let schematic = import_schematics(&schematic_paths);
     let bom = import_boms(&bom_files);
+    let (netlist, netlist_error) = if schematic_paths.is_empty() {
+        (None, None)
+    } else {
+        match resolve_root_schematic(&schematic_paths, &board_path, project_path.as_deref()) {
+            Ok(root_schematic) => match export_netlist(&root_schematic) {
+                Ok(netlist) => (Some(netlist), None),
+                Err(error) => (None, Some(error)),
+            },
+            Err(error) => (None, Some(error)),
+        }
+    };
 
     let mut project = LoadedProject {
         root,
@@ -92,6 +104,8 @@ pub fn import_project(path: impl AsRef<Path>) -> Result<LoadedProject, ImportErr
         bom_files,
         schematic,
         bom,
+        netlist,
+        netlist_error,
         board,
     };
 
@@ -152,6 +166,24 @@ pub fn import_project(path: impl AsRef<Path>) -> Result<LoadedProject, ImportErr
             project.board.findings.push(Finding::warning(
                 "bom.import",
                 "BOM inventory was partially imported",
+                warning.clone(),
+                ItemRef::Board,
+            ));
+        }
+    }
+    if let Some(error) = &project.netlist_error {
+        project.board.findings.push(Finding::warning(
+            "netlist.export",
+            "Schematic connectivity was not extracted",
+            error.clone(),
+            ItemRef::Board,
+        ));
+    }
+    if let Some(netlist) = &project.netlist {
+        for warning in &netlist.warnings {
+            project.board.findings.push(Finding::warning(
+                "netlist.import",
+                "KiCad netlist export reported a schematic issue",
                 warning.clone(),
                 ItemRef::Board,
             ));
@@ -308,9 +340,11 @@ fn find_bom_files(root: &Path) -> Vec<PathBuf> {
                 .and_then(|value| value.to_str())
                 .unwrap_or_default()
                 .to_ascii_lowercase();
+            let spreadsheet = matches!(extension.as_str(), "xlsx" | "xlsm" | "xls" | "ods");
             extension == "csv"
                 || extension == "tsv"
-                || (name.contains("bom") && matches!(extension.as_str(), "txt" | "xlsx"))
+                || ((name.contains("bom") || name.contains("component") || name.contains("parts"))
+                    && (extension == "txt" || spreadsheet))
                 || name == "components.txt"
         })
         .collect();

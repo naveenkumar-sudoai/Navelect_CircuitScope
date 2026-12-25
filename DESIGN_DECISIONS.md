@@ -295,6 +295,10 @@ validation.
 **Status:** Accepted<br>
 **Date:** 2026-12-25
 
+**Note:** the connectivity/topology/operating-point parts of this record are
+extended by ADR-0017; the provenance, loss-model and loss-to-thermal decisions
+remain in force.
+
 **Context:** The product needs to move from board geometry to power-electronics
 understanding: identify parts, operating conditions and component losses, then
 feed a coherent case into thermal analysis. Full schematic connectivity,
@@ -325,6 +329,42 @@ implemented; BOM discovery is root-only and profiles/loss entries are not
 persisted. Later datasheet/provider work must preserve per-field provenance
 and confirmation rules, and later connectivity work should replace the
 component-mix topology heuristics rather than silently reinterpreting them.
+
+## ADR-0017 — Use KiCad's netlister for connectivity; constrain topology and operating-point inference
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** A reliable schematic netlist is a prerequisite for meaningful
+topology recognition and circuit currents. Reconstructing every KiCad
+hierarchical/bus/power-symbol/net-label rule natively would duplicate a large
+CAD engine. At the same time, reference-prefix classes and component-mix hints
+cannot support numerical operating-point claims. Any connectivity and
+operating-point layer must remain optional, auditable and honest when data are
+missing.
+
+**Decision:** Use KiCad's own `kicad-cli sch export netlist --format
+kicadsexpr` as an optional external process, with `CIRCUITSCOPE_KICAD_CLI`
+override and root-schematic resolution. Parse the netlist into a real
+component/net/pin graph and attach pin/net connections to inventory records.
+Recognize a deliberately limited set of complementary MOSFET/IGBT power
+stages from actual switch-node connectivity (four-switch buck-boost,
+synchronous buck/boost; explicit unresolved/dual-half-bridge cases), never from
+reference prefixes alone. Derive ideal-CCM duty, terminal/inductor/switch
+currents and edge-capacitor-bank RMS from user-supplied terminal conditions and
+the recognized stage; expose assumptions/partial results and refuse transition
+mode, ripple, parallel-device ambiguity and unsupported topologies. Current-fill
+operations may only write empty current fields in model-estimated loss entries
+and must preserve manual, LTspice and non-zero overrides.
+
+**Consequences:** CircuitScope gains real connectivity and credible topology
+for supported designs without a second CAD implementation, at the cost of an
+optional `kicad-cli` dependency and a narrower topology set. The ideal-CCM
+operating point is a first-order estimate, not a circuit simulator; future
+ripple, transition-mode, datasheet and rating-aware work must extend it through
+explicit models and validation rather than silent assumptions. If a native
+netlister is added later, the existing netlist graph and provenance/readiness
+contracts remain the interface.
 
 ## Open decisions
 

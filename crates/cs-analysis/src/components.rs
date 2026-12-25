@@ -2,14 +2,19 @@
 //!
 //! The importer preserves each source separately; this module reconciles them
 //! into one component record per reference. Every retained field carries a
-//! source. Topology output is deliberately a hypothesis: this slice does not
-//! reconstruct schematic connectivity, so it cannot prove that two pins are on
-//! the same net.
+//! source. Schematic connectivity from KiCad's netlist export is attached to
+//! each component record when available. Topology hints are still separately
+//! labelled hypotheses; connectivity-backed recognition must not silently
+//! replace the component-mix fallback.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use circuitscope_core::LoadedProject;
 use serde::{Deserialize, Serialize};
+
+use crate::power_stage::{
+    PowerStageAnalysis, PowerTopology, TopologySource, recognize_power_stage,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ComponentClass {
@@ -87,10 +92,11 @@ impl ComponentClass {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Confidence {
     High,
     Medium,
+    #[default]
     Low,
 }
 
@@ -154,8 +160,19 @@ pub struct ComponentRecord {
     pub on_board: bool,
     pub dnp: bool,
     pub properties: BTreeMap<String, ProvenancedText>,
+    /// Pin-to-net connectivity from KiCad's netlist export, when available.
+    #[serde(default)]
+    pub connections: Vec<ComponentConnection>,
     pub missing: Vec<String>,
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ComponentConnection {
+    pub pin: String,
+    pub pin_function: Option<String>,
+    pub pin_type: Option<String>,
+    pub net: String,
 }
 
 impl ComponentRecord {
@@ -197,6 +214,10 @@ pub struct InventoryStats {
     pub with_datasheet: usize,
     pub power_candidates: usize,
     pub by_class: BTreeMap<String, usize>,
+    #[serde(default)]
+    pub netlist_nets: usize,
+    #[serde(default)]
+    pub netlist_connections: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -205,12 +226,16 @@ pub struct TopologyHypothesis {
     pub confidence: Confidence,
     pub evidence: Vec<String>,
     pub needs_confirmation: bool,
+    #[serde(default)]
+    pub source: TopologySource,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ComponentInventory {
     pub components: Vec<ComponentRecord>,
     pub topology_hints: Vec<TopologyHypothesis>,
+    #[serde(default)]
+    pub power_stage: Option<PowerStageAnalysis>,
     pub warnings: Vec<String>,
     pub limitations: Vec<String>,
     pub stats: InventoryStats,
@@ -468,6 +493,22 @@ pub fn build_component_inventory(project: &LoadedProject) -> ComponentInventory 
             footprint.as_ref(),
             &properties,
         );
+        let connections = project
+            .netlist
+            .as_ref()
+            .map(|netlist| {
+                netlist
+                    .connections(&builder.reference)
+                    .into_iter()
+                    .map(|connection| ComponentConnection {
+                        pin: connection.pin,
+                        pin_function: connection.pin_function,
+                        pin_type: connection.pin_type,
+                        net: connection.net,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let in_bom =
             builder.has_bom_row || (builder.has_schematic_symbol && builder.schematic_in_bom);
         let on_board = builder.has_board_footprint
@@ -491,19 +532,60 @@ pub fn build_component_inventory(project: &LoadedProject) -> ComponentInventory 
             on_board,
             dnp: builder.dnp,
             properties,
+            connections,
             missing,
             warnings: component_warnings,
         });
     }
     components.sort_by_key(|component| reference_sort_key(&component.reference));
-    let stats = inventory_stats(&components);
-    let topology_hints = topology_hints(&components);
-    let mut limitations = vec![
-        "Schematic net connectivity is not reconstructed in this slice; topology hints are component-mix hypotheses and require confirmation."
-            .to_owned(),
+    let mut stats = inventory_stats(&components);
+    if let Some(netlist) = &project.netlist {
+        stats.netlist_nets = netlist.nets.len();
+        stats.netlist_connections = netlist.nets.iter().map(|net| net.nodes.len()).sum();
+    }
+    let power_stage = project
+        .netlist
+        .as_ref()
+        .map(|_| recognize_power_stage(&components));
+    let topology_hints = match power_stage.as_ref() {
+        Some(stage) if stage.topology != PowerTopology::Unknown => {
+            vec![TopologyHypothesis {
+                topology: stage.topology.label().to_owned(),
+                confidence: stage.confidence,
+                evidence: stage.evidence.clone(),
+                needs_confirmation: stage.needs_confirmation,
+                source: TopologySource::Netlist,
+            }]
+        }
+        _ => topology_hints(&components),
+    };
+    let mut limitations = Vec::new();
+    if power_stage
+        .as_ref()
+        .is_some_and(|stage| stage.topology != PowerTopology::Unknown)
+    {
+        limitations.push(
+            "Power-stage topology was recognized from KiCad netlist connectivity; operating-point calculations remain first-order and declare their assumptions separately."
+                .to_owned(),
+        );
+    } else if project.netlist.is_some() {
+        limitations.push(
+            "KiCad connectivity was extracted, but no supported power-stage topology was recognized; the displayed topology hints are component-mix fallbacks."
+                .to_owned(),
+        );
+    } else {
+        limitations.push(match &project.netlist_error {
+            Some(error) => format!(
+                "Schematic connectivity was not extracted: {error}. Topology hints are component-mix hypotheses and require confirmation."
+            ),
+            None => "No schematic connectivity was available; topology hints are component-mix hypotheses and require confirmation."
+                .to_owned(),
+        });
+    }
+    limitations.push(
         "Datasheet contents and electrical parameters are not fetched or parsed; MPN, manufacturer, datasheet URL and other properties come from the KiCad schematic/BOM when present."
             .to_owned(),
-    ];
+    );
     if project.schematic.is_none() {
         limitations.push(
             "No parsed schematic symbols were available; component classes and provenance rely on board/BOM data."
@@ -522,9 +604,16 @@ pub fn build_component_inventory(project: &LoadedProject) -> ComponentInventory 
     if let Some(bom) = &project.bom {
         warnings.extend(bom.warnings.iter().cloned());
     }
+    if let Some(netlist) = &project.netlist {
+        warnings.extend(netlist.warnings.iter().cloned());
+    }
+    if let Some(stage) = &power_stage {
+        warnings.extend(stage.warnings.iter().cloned());
+    }
     ComponentInventory {
         components,
         topology_hints,
+        power_stage,
         warnings,
         limitations,
         stats,
@@ -1046,6 +1135,7 @@ fn topology_hints(components: &[ComponentRecord]) -> Vec<TopologyHypothesis> {
             confidence,
             evidence,
             needs_confirmation: true,
+            source: TopologySource::ComponentMix,
         });
     };
 
@@ -1166,7 +1256,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use circuitscope_kicad::import_project;
+    use circuitscope_kicad::{import_project, parse_netlist};
 
     use super::*;
 
@@ -1293,6 +1383,43 @@ mod tests {
                 .topology_hints
                 .iter()
                 .all(|hint| hint.needs_confirmation)
+        );
+    }
+
+    #[test]
+    fn netlist_connections_are_attached_to_component_records() {
+        let mut project = fixture_project();
+        let netlist = parse_netlist(
+            r#"
+            (export
+              (version "E")
+              (design (source "/tmp/demo.kicad_sch"))
+              (components (comp (ref "Q1") (value "IPB042N10N3G")))
+              (nets
+                (net (code "1") (name "SW")
+                  (node (ref "Q1") (pin "2") (pinfunction "D_2") (pintype "passive"))
+                  (node (ref "L1") (pin "1") (pinfunction "1_1") (pintype "passive")))
+                (net (code "2") (name "GND")
+                  (node (ref "Q1") (pin "3") (pinfunction "S_3") (pintype "passive"))))
+            )"#,
+            None,
+        )
+        .unwrap();
+        project.netlist = Some(netlist);
+        project.netlist_error = None;
+        let inventory = build_component_inventory(&project);
+        let q1 = inventory.component("Q1").unwrap();
+        assert_eq!(q1.connections.len(), 2);
+        assert_eq!(q1.connections[0].net, "SW");
+        assert_eq!(q1.connections[0].pin, "2");
+        assert_eq!(inventory.stats.netlist_nets, 2);
+        assert_eq!(inventory.stats.netlist_connections, 3);
+        assert!(inventory.power_stage.is_some());
+        assert!(
+            inventory
+                .limitations
+                .iter()
+                .any(|limitation| limitation.contains("KiCad connectivity was extracted"))
         );
     }
 }
