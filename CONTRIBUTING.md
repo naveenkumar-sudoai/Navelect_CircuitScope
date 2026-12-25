@@ -146,6 +146,17 @@ A solver adapter or a first-party analysis model is incomplete unless:
 GPL/AGPL tools must remain external optional dependencies unless a deliberate
 product-license decision says otherwise. Do not link or vendor them by default.
 
+External adapters must run on a private temporary copy of the user's project
+(or explicitly write a declared output), capture tool/solver versions and
+command stages, and never silently fall back to invented results. Opt-in
+integration tests must print/record what they exercised and skip cleanly when
+the external tool is absent.
+
+The first KiTherm adapter is an interim exception on two points: it reports a
+running state and returns the process/result logs, but an in-flight external
+process cannot yet be cancelled and the temporary mesh/workspace is discarded
+instead of being retained as a run artifact.
+
 ## Tests and quality
 
 Required before proposing a change:

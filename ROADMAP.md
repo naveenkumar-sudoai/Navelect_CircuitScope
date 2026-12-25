@@ -107,7 +107,7 @@ Exit criteria:
 
 ## Phase 3 — Thermal analysis and electrical losses
 
-**Status: Partial — board-plane thermal, operating profiles and first-order component losses implemented**
+**Status: Partial — board-plane thermal, optional KiTherm 3D thermal, operating profiles and first-order component losses implemented**
 
 Implemented in this slice:
 
@@ -131,6 +131,9 @@ Implemented since the first thermal slice (2026-12-25):
   signed average V×I assignment to a selected component;
 - active-profile loss table and a loss-to-thermal action that replaces board
   powers, sets ambient, switches to Thermal and solves;
+- optional headless KiTherm 3D thermal adapter on a temporary board copy,
+  mapping powers/ambient/top/bottom convection and parsing source temperatures,
+  power balance, solver/mesh provenance and warnings;
 - Power Analysis workspace state/UI and deterministic parsing/model tests.
 
 Still to do:
@@ -141,11 +144,12 @@ Still to do:
 - Advanced loss models: temperature-dependent parameters, inductor AC/core
   loss, capacitor bias/frequency effects, MOSFET body-diode/reverse recovery,
   connector/copper losses. Every value must have formula/provenance.
-- Solver orchestration: readiness assessment, geometry/materials preparation,
-  external solver process, progress/cancel, logs and reproducible runs.
-- Preferred thermal spike: KiTherm as an external GPL process adapter (or an
-  explicitly separated equivalent if distribution/licence requires it). Record
-  solver version, stackup, materials, boundary conditions and assumptions.
+- Solver orchestration: generic adapter contract, cancellation/progress, retained
+  run workspaces/logs and reproducible run records. The current KiTherm adapter
+  runs on a temporary workspace and cannot cancel an in-flight process.
+- Extend the integrated KiTherm adapter with Elmer selection, airflow/adaptive
+  mesh options, sweeps and selected workspace retention; record a validated
+  solver/version/mesh configuration for each run.
 - Map temperatures to components/copper in 3D and 2D; distinguish junction,
   case/package and board surface temperatures.
 - Thermal inspector, limits/warnings, hotspots, reports.
@@ -259,9 +263,9 @@ remain fully functional without it.
    persistence.
 4. Continue Phase 2 with additional connectivity-backed topologies, datasheet
    content/provider adapters and a persistent component database/cache.
-5. Persist operating profiles and loss entries; confirm topology from
-   connectivity; design the generic solver-adapter contract and run a KiTherm
-   feasibility spike with a validation case.
+5. Persist operating profiles and loss entries; evolve the now-integrated
+   KiTherm adapter with a generic external-adapter contract, cancellation,
+   retained workspaces and Elmer/sweep options.
 6. Extend the current analysis slice: temperature-dependent loss models,
    vertical/package thermal paths and transient cases; inner-layer stripline
    and loss-aware signal integrity; then current-density and EM through

@@ -366,6 +366,37 @@ explicit models and validation rather than silent assumptions. If a native
 netlister is added later, the existing netlist graph and provenance/readiness
 contracts remain the interface.
 
+## ADR-0018 — Optional KiTherm 3D thermal adapter in a separate external-process crate
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** The first-party 2D board-plane thermal model is deliberately
+narrow and does not represent component bodies, vias, 3D spreading or package
+paths. KiTherm is installed in the target environment and can run headlessly
+with Gmsh and a solver (SPARTA or SciPy). It is GPL-3.0-or-later, SPARTA is
+AGPL-3.0, and its project files and meshes are large. The application must not
+modify the user's KiCad project or pretend a solver ran when it is unavailable.
+
+**Decision:** Add a UI-independent `cs-engines` crate. Its KiTherm adapter
+probes the tool with `env --json`, runs only when Gmsh and a solver are
+available, and works on a private temporary copy of the board. It maps only the
+current component heat powers, ambient temperature and fixed top/bottom
+convection into a KiTherm project, invokes `init`/`sources`/`run` through the
+CLI, parses the result and solver statistics into typed values, and discards the
+temporary workspace. The Thermal panel exposes explicit Check/Run controls;
+the run uses a background thread and stale-input results are discarded. The
+adapter does not select Elmer, radiation/airflow/transient options, adaptive
+meshing or sweeps; those remain future work.
+
+**Consequences:** CircuitScope now performs genuine 3D steady-state thermal
+runs without linking GPL/AGPL code, at the cost of requiring the external
+KiTherm stack and accepting its own material/mesh/package assumptions. KiTherm
+results are source/body temperatures, not automatically a datasheet junction
+temperature or sign-off. Cancellation, retained run workspaces and a generic
+external-adapter contract remain outstanding. The SGP40 validation and the
+2D/3D difference are documented in `docs/VALIDATION.md`.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose

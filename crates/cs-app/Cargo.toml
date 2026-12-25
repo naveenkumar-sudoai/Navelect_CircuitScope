@@ -15,6 +15,7 @@ path = "src/main.rs"
 bytemuck.workspace = true
 circuitscope-analysis = { path = "../cs-analysis" }
 circuitscope-core = { path = "../cs-core" }
+circuitscope-engines = { path = "../cs-engines" }
 circuitscope-kicad = { path = "../cs-kicad" }
 earcutr.workspace = true
 eframe.workspace = true

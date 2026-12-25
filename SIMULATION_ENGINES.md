@@ -1,13 +1,15 @@
 # Simulation Engines — Research and Integration Plan
 
 > Research snapshot: **2026-12-24**, updated **2026-12-25** for the implemented
-> power-understanding/loss slice. `cs-analysis` now contains a first-party
+> power-understanding/loss slice and optional KiTherm 3D thermal adapter.
+> `cs-analysis` contains a first-party
 > steady-state board-plane thermal solver, a first-order microstrip/
 > lossless-line signal-integrity model, component reconciliation/provenance and
-> first-order component loss models with LTspice CSV import. This file remains
-> the technical and licensing assessment for future higher-fidelity external
-> engines, not legal advice. Re-check current upstream versions, licenses and
-> validation before shipping.
+> first-order component loss models with LTspice CSV import. `cs-engines`
+> invokes an installed KiTherm/Gmsh/solver stack headlessly for 3D thermal
+> trials. This file remains the technical and licensing assessment for further
+> external engines, not legal advice. Re-check current upstream versions,
+> licenses and validation before shipping.
 
 ## 1. Principles
 
@@ -54,8 +56,11 @@ with top/bottom convection, stackup/cell copper coverage and component heat
 sources, and exposes explicit readiness/warning types. It does not model
 packages, junctions/cases, radiation, airflow, transient heating, vertical via
 conduction or 3D spreading. Its analytical and real-fixture tests are listed in
-[docs/VALIDATION.md](docs/VALIDATION.md). KiTherm remains the primary candidate
-for a later full-3D/CFD thermal adapter.
+[docs/VALIDATION.md](docs/VALIDATION.md). KiTherm is now integrated as an
+optional headless external adapter for steady-state 3D board/package thermal
+runs using Gmsh and its SPARTA/SciPy solver. Radiation/airflow/transient cases,
+Elmer solver selection, cancellation and retained workspaces remain future
+work.
 
 ### 3.1 KiTherm
 
@@ -300,8 +305,9 @@ No phase is “supported” merely because a solver exits with code 0.
 
 ## 9. What the current snapshot actually does
 
-The current analysis/power slice is active and has no external solver
-dependency:
+The current analysis/power slice is active. The built-in models have no
+external solver dependency; optional KiTherm 3D thermal runs use an installed
+external stack:
 
 - **Thermal:** a steady-state 2D finite-volume board-plane solver with
   top/bottom convection, stackup copper coverage, component/footprint heat-source
@@ -309,6 +315,13 @@ dependency:
   heatmaps and a numeric summary. It explicitly excludes junction/package/case
   temperatures, radiation, airflow/CFD, transient heating, vertical via
   conduction and 3D spreading.
+- **KiTherm 3D thermal (optional external):** a `cs-engines` adapter probes
+  KiTherm, runs `init`/`sources`/`run` on a temporary board copy with Gmsh and
+  KiTherm's SPARTA/SciPy solver, maps ambient/top-bottom convection/powers and
+  parses source temperatures, power balance, energy error, mesh counts and
+  solver provenance. SGP40 validation used KiTherm v0.3.0, Gmsh 4.15.2 and
+  SPARTA 0.3.9 GPU. Elmer selection, radiation/airflow/transient, cancellation
+  and retained run workspaces are not implemented.
 - **Signal integrity:** selected-net outer-layer microstrip extraction from the
   stackup (zero-thickness conductor, nearest inward reference plane, coverage
   checks) and an ideal lossless transmission-line step response with
@@ -326,9 +339,10 @@ dependency:
   action; LTspice text/CSV V×I assignment is supported. Datasheet content,
   provider lookups, a persistent component DB, additional topologies and
   advanced temperature-aware/ripple-aware models are not implemented.
-- The current UI/CLI analyses are ordinary main-thread computations with typed
-  errors and readiness blockers. The external-adapter contract, job
-  progress/cancel, persistent run records and caches remain future work.
+- Most built-in UI/CLI analyses are main-thread computations with typed errors
+  and readiness blockers; KiTherm runs on a background thread with stale-input
+  rejection. The generic external-adapter contract, cancellation/progress,
+  persistent run records and caches remain future work.
 
 The microstrip equations are the common zero-thickness Hammerstad–Jensen
 design approximations, checked against the published worked example in

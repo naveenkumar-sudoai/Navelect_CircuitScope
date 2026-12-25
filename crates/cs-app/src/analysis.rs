@@ -2,8 +2,14 @@
 //!
 //! The UI only orchestrates; physics lives in `circuitscope-analysis`.
 
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::Duration;
+
 use circuitscope_analysis::{ThermalResult, ThermalSettings, assess_thermal, solve_thermal};
 use circuitscope_core::{Board, ItemRef, LoadedProject};
+use circuitscope_engines::{
+    KithermEnvironment, KithermRequest, KithermResult, kitherm_environment, run_kitherm,
+};
 use eframe::egui::{self, Align, Button, Color32, FontId, Layout, RichText, Stroke, Ui, vec2};
 
 use crate::document::Document;
@@ -19,7 +25,7 @@ pub enum AnalysisMode {
     Power,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct AnalysisState {
     pub mode: AnalysisMode,
     pub thermal_settings: ThermalSettings,
@@ -29,6 +35,12 @@ pub struct AnalysisState {
     pub thermal_overlay: bool,
     pub si: SignalIntegrityState,
     pub power: PowerAnalysisState,
+    pub kitherm_environment: Option<KithermEnvironment>,
+    pub kitherm_environment_error: Option<String>,
+    pub kitherm_result: Option<KithermResult>,
+    pub kitherm_error: Option<String>,
+    pub kitherm_rx: Option<Receiver<(KithermRequest, Result<KithermResult, String>)>>,
+    pub kitherm_running: bool,
 }
 
 impl AnalysisState {
@@ -42,6 +54,12 @@ impl AnalysisState {
             thermal_overlay: true,
             si: SignalIntegrityState::default(),
             power: PowerAnalysisState::new(project),
+            kitherm_environment: None,
+            kitherm_environment_error: None,
+            kitherm_result: None,
+            kitherm_error: None,
+            kitherm_rx: None,
+            kitherm_running: false,
         }
     }
 
@@ -98,6 +116,8 @@ impl Document {
                     analysis.power.last_apply = Some(report);
                     analysis.power.apply_error = None;
                     analysis.mode = AnalysisMode::Thermal;
+                    analysis.kitherm_result = None;
+                    analysis.kitherm_error = None;
                     true
                 }
                 Err(error) => {
@@ -218,6 +238,7 @@ fn thermal_panel(
     let settings_before = analysis.thermal_settings.clone();
     let powers_before = analysis.thermal_powers_w.clone();
     let overlay_before = analysis.thermal_overlay;
+    poll_kitherm(ui, board, analysis);
 
     ui.horizontal(|ui| {
         ui.label(
@@ -295,11 +316,16 @@ fn thermal_panel(
     if solve_clicked {
         outcome.solve = true;
     }
-    if (analysis.thermal_result.is_some() || analysis.thermal_error.is_some())
+    if (analysis.thermal_result.is_some()
+        || analysis.thermal_error.is_some()
+        || analysis.kitherm_result.is_some()
+        || analysis.kitherm_error.is_some())
         && secondary_button(ui, "Clear result").clicked()
     {
         analysis.thermal_result = None;
         analysis.thermal_error = None;
+        analysis.kitherm_result = None;
+        analysis.kitherm_error = None;
         outcome.dirty_scene = true;
     }
 
@@ -391,6 +417,10 @@ fn thermal_panel(
         .max_height(available_height)
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
+            kitherm_panel(ui, board, analysis);
+            ui.add_space(6.0);
+            crate::widgets::hairline(ui);
+            ui.add_space(6.0);
             if let Some(result) = &analysis.thermal_result {
                 let title = if result.warnings.is_empty() {
                     "Result details".to_owned()
@@ -473,11 +503,287 @@ fn thermal_panel(
             outcome.dirty_scene = true;
         }
         analysis.thermal_error = None;
+        analysis.kitherm_result = None;
+        analysis.kitherm_error = None;
     }
     if analysis.thermal_overlay != overlay_before && analysis.thermal_result.is_some() {
         outcome.dirty_scene = true;
     }
     outcome
+}
+
+fn poll_kitherm(ui: &Ui, board: &Board, analysis: &mut AnalysisState) {
+    if let Some(receiver) = analysis.kitherm_rx.take() {
+        match receiver.try_recv() {
+            Ok((request, result)) => {
+                analysis.kitherm_running = false;
+                let current = current_kitherm_request(board, analysis);
+                if current.as_ref() == Some(&request) {
+                    match result {
+                        Ok(result) => {
+                            analysis.kitherm_result = Some(result);
+                            analysis.kitherm_error = None;
+                        }
+                        Err(error) => {
+                            analysis.kitherm_error = Some(error);
+                        }
+                    }
+                } else {
+                    analysis.kitherm_result = None;
+                    analysis.kitherm_error = Some(
+                        "KiTherm result was discarded because the thermal inputs changed while it was running."
+                            .to_owned(),
+                    );
+                }
+            }
+            Err(TryRecvError::Empty) => {
+                analysis.kitherm_rx = Some(receiver);
+            }
+            Err(TryRecvError::Disconnected) => {
+                analysis.kitherm_running = false;
+                analysis.kitherm_error =
+                    Some("KiTherm worker stopped without returning a result.".to_owned());
+            }
+        }
+    }
+    if analysis.kitherm_running {
+        ui.ctx().request_repaint_after(Duration::from_millis(200));
+    }
+}
+
+fn current_kitherm_request(board: &Board, analysis: &AnalysisState) -> Option<KithermRequest> {
+    let powers_w = board
+        .footprints
+        .iter()
+        .zip(&analysis.thermal_powers_w)
+        .filter(|(footprint, power)| **power > 0.0 && !footprint.reference.trim().is_empty())
+        .map(|(footprint, power)| (footprint.reference.clone(), *power))
+        .collect::<Vec<_>>();
+    if powers_w.is_empty() {
+        return None;
+    }
+    Some(KithermRequest {
+        board_path: board.source.path.clone(),
+        powers_w,
+        ambient_c: analysis.thermal_settings.ambient_c,
+        convection_w_m2k: analysis.thermal_settings.convection_w_m2k,
+    })
+}
+
+fn kitherm_panel(ui: &mut Ui, board: &Board, analysis: &mut AnalysisState) {
+    ui.add_space(6.0);
+    section_label(ui, "3D KiTherm");
+    let request = current_kitherm_request(board, analysis);
+    if let Some(environment) = &analysis.kitherm_environment {
+        ui.horizontal(|ui| {
+            badge(
+                ui,
+                if environment.available {
+                    "READY"
+                } else {
+                    "NOT READY"
+                },
+                if environment.available {
+                    theme::SUCCESS
+                } else {
+                    theme::WARNING
+                },
+            );
+            ui.label(text_dim(environment.summary(), 9.8));
+        });
+        if let Some(python) = &environment.python {
+            ui.label(text_dim(format!("Python: {python}"), 9.3));
+        }
+        for blocker in &environment.blockers {
+            ui.label(
+                RichText::new(format!("• {blocker}"))
+                    .font(FontId::new(9.6, egui::FontFamily::Proportional))
+                    .color(theme::WARNING),
+            );
+        }
+    } else if let Some(error) = &analysis.kitherm_environment_error {
+        ui.label(
+            RichText::new(format!("KiTherm unavailable: {error}"))
+                .font(FontId::new(9.6, egui::FontFamily::Proportional))
+                .color(theme::WARNING),
+        );
+    } else {
+        ui.label(text_dim(
+            "Optional external GPL 3D thermal solver. Check the engine before running.",
+            9.6,
+        ));
+    }
+    ui.label(text_dim(
+        "KiTherm uses its own Gmsh mesh, material, via and package model. This adapter maps the current thermal heat powers plus ambient and top/bottom convection.",
+        9.4,
+    ));
+
+    let check_clicked = secondary_button(ui, "Check KiTherm").clicked();
+    if check_clicked {
+        match kitherm_environment() {
+            Ok(environment) => {
+                analysis.kitherm_environment = Some(environment);
+                analysis.kitherm_environment_error = None;
+            }
+            Err(error) => {
+                analysis.kitherm_environment = None;
+                analysis.kitherm_environment_error = Some(error.to_string());
+            }
+        }
+    }
+    let environment_ready = analysis
+        .kitherm_environment
+        .as_ref()
+        .is_some_and(|environment| environment.available);
+    let can_run = environment_ready && !analysis.kitherm_running && request.is_some();
+    let run_clicked = ui
+        .add_enabled(
+            can_run,
+            Button::new(
+                RichText::new("Run KiTherm 3D")
+                    .font(FontId::new(11.5, theme::family_semibold()))
+                    .color(theme::TEXT),
+            )
+            .fill(theme::CARD_HOVER)
+            .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+            .corner_radius(7)
+            .min_size(vec2(0.0, 28.0)),
+        )
+        .clicked();
+    if run_clicked && let Some(request) = request.clone() {
+        let (sender, receiver) = mpsc::channel();
+        let worker_request = request.clone();
+        std::thread::spawn(move || {
+            let result = run_kitherm(&worker_request).map_err(|error| error.to_string());
+            let _ = sender.send((worker_request, result));
+        });
+        analysis.kitherm_rx = Some(receiver);
+        analysis.kitherm_running = true;
+        analysis.kitherm_result = None;
+        analysis.kitherm_error = None;
+        ui.ctx().request_repaint_after(Duration::from_millis(200));
+    }
+    if !environment_ready && request.is_some() {
+        ui.label(text_dim(
+            "Check an installed KiTherm/Gmsh/solver engine to enable the 3D run.",
+            9.3,
+        ));
+    } else if request.is_none() {
+        ui.label(text_dim(
+            "Assign at least one positive heat source before running KiTherm.",
+            9.3,
+        ));
+    }
+    if analysis.kitherm_running {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(text_dim(
+                "KiTherm 3D is running on a temporary board copy…",
+                9.8,
+            ));
+        });
+    }
+    if let Some(error) = &analysis.kitherm_error {
+        ui.label(
+            RichText::new(error)
+                .font(FontId::new(9.6, egui::FontFamily::Proportional))
+                .color(theme::ERROR),
+        );
+    }
+    if let Some(result) = &analysis.kitherm_result {
+        kitherm_result_view(ui, result);
+    }
+    if analysis.kitherm_running {
+        ui.ctx().request_repaint_after(Duration::from_millis(200));
+    }
+}
+
+fn kitherm_result_view(ui: &mut Ui, result: &KithermResult) {
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        badge(ui, "KITHERM 3D", theme::SUCCESS);
+        ui.label(
+            RichText::new(format!(
+                "Tmax {:.2} °C · Tmin {:.2} °C",
+                result.t_max_c, result.t_min_c
+            ))
+            .font(FontId::new(12.0, theme::family_semibold()))
+            .color(theme::TEXT),
+        );
+    });
+    ui.label(text_dim(
+        format!(
+            "Source/body temperature from KiTherm; {:.3} W in / {:.3} W out · energy error {:.2e}% · {:.1} s",
+            result.power_in_w, result.heat_out_w, result.energy_error_pct, result.elapsed_seconds
+        ),
+        9.8,
+    ));
+    let mut details = vec![result.version.clone()];
+    if let Some(gmsh) = &result.gmsh {
+        details.push(format!("Gmsh {gmsh}"));
+    }
+    if let Some(solver) = &result.solver_stack {
+        details.push(solver.clone());
+    }
+    if let Some(backend) = &result.backend {
+        details.push(format!("{backend} backend"));
+    }
+    if let (Some(nodes), Some(tets)) = (result.nodes, result.tets) {
+        details.push(format!("{nodes} nodes / {tets} tets"));
+    }
+    ui.label(text_dim(details.join(" · "), 9.3));
+    egui::CollapsingHeader::new(format!(
+        "KiTherm source temperatures ({})",
+        result.sources.len()
+    ))
+    .default_open(false)
+    .show(ui, |ui| {
+        for source in &result.sources {
+            let mut line = format!(
+                "{}: {:.3} W · Tmax {:.2} °C",
+                source.reference, source.power_w, source.t_max_c
+            );
+            if let Some(rise) = source.rise_k {
+                line.push_str(&format!(" · rise {:.2} K", rise));
+            }
+            if let Some(rth) = source.rth_k_per_w {
+                line.push_str(&format!(" · Rth {:.2} K/W", rth));
+            }
+            ui.label(text_dim(line, 9.4));
+        }
+        if !result.boundaries.is_empty() {
+            for boundary in &result.boundaries {
+                ui.label(text_dim(
+                    format!(
+                        "{} [{}]: {:.3} W out",
+                        boundary.name, boundary.kind, boundary.heat_out_w
+                    ),
+                    9.2,
+                ));
+            }
+        }
+    });
+    egui::CollapsingHeader::new(format!(
+        "KiTherm assumptions and warnings ({})",
+        result.assumptions.len() + result.warnings.len()
+    ))
+    .default_open(false)
+    .show(ui, |ui| {
+        for assumption in &result.assumptions {
+            ui.label(text_dim(format!("• {assumption}"), 9.2));
+        }
+        for warning in &result.warnings {
+            ui.label(
+                RichText::new(format!("• {warning}"))
+                    .font(FontId::new(9.2, egui::FontFamily::Proportional))
+                    .color(theme::WARNING),
+            );
+        }
+    });
+    ui.label(text_dim(
+        "This is a KiTherm 3D board/package result, not the 2D board-plane estimate above. The temporary mesh is discarded after the run.",
+        9.2,
+    ));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -673,5 +979,27 @@ mod tests {
         assert!((document.analysis.thermal_powers_w[target] - 0.25).abs() < 1.0e-12);
         assert!(document.analysis.thermal_result.is_some());
         assert!(document.analysis.power.last_apply.is_some());
+    }
+
+    #[test]
+    fn kitherm_request_maps_positive_powers_and_thermal_boundaries() {
+        let mut document = fixture_document();
+        assert!(current_kitherm_request(&document.project.board, &document.analysis).is_none());
+        let powers = document
+            .project
+            .board
+            .footprints
+            .iter()
+            .enumerate()
+            .filter_map(|(index, footprint)| (footprint.reference == "R1").then_some((index, 0.5)))
+            .collect::<Vec<_>>();
+        assert_eq!(powers.len(), 1);
+        document.analysis.thermal_powers_w[powers[0].0] = powers[0].1;
+        document.analysis.thermal_settings.ambient_c = 35.0;
+        document.analysis.thermal_settings.convection_w_m2k = 12.0;
+        let request = current_kitherm_request(&document.project.board, &document.analysis).unwrap();
+        assert_eq!(request.powers_w, vec![("R1".to_owned(), 0.5)]);
+        assert_eq!(request.ambient_c, 35.0);
+        assert_eq!(request.convection_w_m2k, 12.0);
     }
 }

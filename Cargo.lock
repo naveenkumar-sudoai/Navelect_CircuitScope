@@ -736,6 +736,7 @@ dependencies = [
  "bytemuck",
  "circuitscope-analysis",
  "circuitscope-core",
+ "circuitscope-engines",
  "circuitscope-kicad",
  "earcutr",
  "eframe",
@@ -763,6 +764,16 @@ name = "circuitscope-core"
 version = "0.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "circuitscope-engines"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

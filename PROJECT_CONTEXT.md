@@ -67,6 +67,15 @@ Implemented and verified in 0.1.0:
     models, LTspice CSV/TXT waveform import and V×I assignment;
   - Power Analysis workspace and a loss-to-thermal action that replaces board
     powers, sets ambient, switches to Thermal and solves.
+- External 3D thermal slice:
+  - `cs-engines` adapter probes/installs no tools but can invoke an installed
+    KiTherm CLI with Gmsh and its SPARTA/SciPy solver;
+  - runs use a private temporary board copy and map current heat powers,
+    ambient and top/bottom convection; results expose source Tmax, power
+    balance, solver/mesh provenance, warnings and assumptions;
+  - the KiTherm section in Thermal runs the job in the background and discards
+    stale results; cancellation/workspace retention and Elmer selection remain
+    future work.
 - Native file dialogs, background import jobs, screenshot QA mode.
 - Unit and integration tests including deterministic fixtures and optional
   external-board connectivity regression tests.
@@ -81,8 +90,10 @@ Implemented and verified in 0.1.0:
 - Circuit simulation, rating/datasheet-aware operating-point derivation beyond
   ideal CCM (including inductor ripple and transition mode) and
   advanced/temperature-dependent loss models.
-- Full 3D thermal/CFD, junction/package/case temperatures, radiation, airflow,
-  transient heating and vertical via conduction.
+- General 3D CFD/radiation/airflow/transient thermal, Elmer selection,
+  cancellation/workspace retention and datasheet-grounded junction-temperature
+  modeling. Optional KiTherm 3D steady-state source/package runs with fixed
+  top/bottom convection are integrated; KiTherm is external.
 - Current-density, parasitic and full-wave electromagnetic solvers.
 - Inner-layer stripline, loss-aware/multi-port signal integrity, crosstalk and
   eye diagrams.
@@ -145,6 +156,7 @@ KiCad files ──► cs-kicad (project resolver + board/schematic/BOM + optiona
                                            ├── board-plane thermal solver
                                            ├── first-order microstrip SI
                                            └── connectivity/topology + losses
+                                      cs-engines ──► optional KiTherm 3D thermal
 ```
 
 Crates:
@@ -162,6 +174,9 @@ Crates:
   profiles, loss models, LTspice waveform normalization, readiness/errors,
   result structures and analytic validation tests. It has no egui/wgpu
   dependency.
+- **`crates/cs-engines`** — optional external-process adapters. The current
+  adapter invokes KiTherm for 3D steady-state thermal runs on a temporary
+  board copy and parses its results; no external binaries are bundled.
 - **`crates/cs-app`** — application library and binary (`circuitscope`):
   document state, views, renderer, workbench chrome, sidebar, inspector,
   analysis overlays/plots and CLI.
@@ -189,6 +204,7 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 │   ├── cs-core/          domain model + geometry + validation
 │   ├── cs-kicad/         S-expression parser + board/schematic/BOM/netlist import
 │   ├── cs-analysis/      thermal/SI, topology/operating point and loss engines
+│   ├── cs-engines/       optional external-process adapters (KiTherm 3D)
 │   └── cs-app/
 │       ├── src/          app, chrome, views, renderers, inspector, sidebar
 │       └── assets/       icon + OFL fonts
@@ -219,8 +235,9 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
   point, operating profiles, first-order loss models and LTspice CSV
   normalization. Netlist connectivity optionally invokes KiCad's `kicad-cli`;
   the first-party physics models and core inspection need no external solver
-  binary or network service. Higher-fidelity 3D/CFD/EM solvers remain adapter
-  work.
+  binary or network service. Optional higher-fidelity thermal runs go through
+  `cs-engines` and an installed KiTherm/Gmsh/solver stack; other 3D/CFD/EM
+  solvers remain future adapters.
 - **rfd** for native open dialogs, **image** for PNG screenshots/icon decode.
 - Direct S-expression file reading rather than requiring running KiCad or its
   Python IPC API. KiCad 9/10 IPC only talks to a running GUI; headless IPC
@@ -259,6 +276,9 @@ CIRCUITSCOPE_REFERENCE_POWER_BOARD=/path/to/power.kicad_pcb \
   cargo test -p circuitscope-analysis \
   operating_point::tests::optional_reference_four_switch_project_operating_point -- --nocapture
 
+CIRCUITSCOPE_KITHERM_TEST_BOARD=/path/to/board.kicad_pcb \
+  cargo test -p circuitscope-engines optional_external_kitherm_run -- --nocapture
+
 # QA frame capture (window still opens, then closes)
 cargo run --release -- board.kicad_pcb --view 3d \
   --scene stack --screenshot artifacts/stack.png
@@ -294,10 +314,11 @@ verification.
   remain legible. They are shown at full layer colour in the exploded stack.
 - The inspector's scroll area is floating/overlay style; lower sections require
   scrolling.
-- The thermal solver is a steady-state board-plane model. It reports no
-  junction/package/case temperature, radiation, airflow, vertical via
-  conduction or transient result; temperatures can be much higher than a
-  package/board stack would really produce.
+- The first-party thermal solver is a steady-state board-plane model. It
+  reports no junction/package/case temperature, radiation, airflow, vertical
+  via conduction or transient result. The optional KiTherm adapter provides a
+  separate 3D source/package case with its own mesh/materials/solver; its
+  temperatures are not a datasheet junction-temperature guarantee.
 - Signal integrity is limited to outer-layer, zero-thickness microstrip and an
   ideal lossless line. Partial reference-plane coverage is allowed with a
   warning (blocked below 50 %), and inner-layer stripline is explicitly
@@ -341,9 +362,10 @@ verification.
    controls, LCSC/JLCPCB/manufacturer lookup through provider adapters,
    datasheet content, local component DB/cache and missing-information flow.
 3. **Extend analysis**: persist profiles/loss entries, add
-   temperature-dependent loss models, vertical via/package thermal paths and
-   transient cases; inner-layer stripline and loss-aware signal integrity;
-   then a KiTherm (or equivalent) 3D thermal adapter with validation cases.
+   temperature-dependent loss models and transient/package paths; extend the
+   now-integrated KiTherm adapter with cancellation, retained workspaces,
+   Elmer/sweep selection and validation cases; then inner-layer stripline,
+   loss-aware signal integrity, current-density and EM adapters.
 4. After that, current-density/parasitics/EM adapters and reports.
 
 ## 11. Key reference links

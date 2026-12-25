@@ -37,6 +37,19 @@ Dev dependencies: `circuitscope-kicad` (deterministic board fixtures) and
 The crate is first-party analysis code. It does not bind or link an external
 solver or its file formats.
 
+### `cs-engines` (`circuitscope-engines`)
+
+| Crate | Version | License | Purpose |
+|---|---:|---|---|
+| `serde` | 1.0.230 | MIT OR Apache-2.0 | Adapter request/result serialization |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | KiTherm environment/project/result JSON |
+| `tempfile` | 3.27.0 | MIT OR Apache-2.0 | Private temporary KiTherm workspaces |
+| `thiserror` | 2.0.24 | MIT OR Apache-2.0 | Structured adapter/process errors |
+
+This crate only invokes external tools; it does not link or vendor their
+libraries. KiTherm is GPL-3.0-or-later and SPARTA is AGPL-3.0 and remain
+runtime external dependencies.
+
 ### `cs-app` (`circuitscope` binary/library)
 
 | Crate | Version | License | Purpose |
@@ -55,6 +68,7 @@ Workspace-local direct dependencies:
 - `circuitscope-core` from `crates/cs-core`
 - `circuitscope-kicad` from `crates/cs-kicad`
 - `circuitscope-analysis` from `crates/cs-analysis`
+- `circuitscope-engines` from `crates/cs-engines`
 
 ### Significant transitive dependencies
 
@@ -118,6 +132,9 @@ the Fedora packages above. `gtk3-devel` is not required by this build because
   network connection is required for the core board/SI/loss feature set.
   Optional schematic connectivity uses an installed `kicad-cli` (KiCad's
   non-GUI command-line tool); its absence is reported, not fatal.
+- Optional higher-fidelity 3D thermal uses an installed `kicad-thermal`
+  (KiTherm) with Gmsh and a solver (SPARTA or SciPy); Elmer is optional through
+  KiTherm. These binaries are not bundled or linked.
 
 ### Build-time on Windows/macOS (planned, not verified here)
 

@@ -5,8 +5,9 @@
 > thermal solver, first-order microstrip signal integrity, component
 > reconciliation/classification, KiCad-netlist topology recognition,
 > ideal-CCM operating-point estimation, loss models and LTspice waveform
-> normalization. Full 3D/CFD/EM solvers remain planned. Last reviewed
-> 2026-12-25.
+> normalization. An optional `cs-engines` adapter runs real headless KiTherm
+> 3D thermal cases via Gmsh and KiTherm's own solver. General CFD/EM and other
+> external engines remain planned. Last reviewed 2026-12-25.
 
 ## 1. System overview
 
@@ -35,6 +36,10 @@ tested without starting a window.
                                  │               + connectivity/topology/loss engines
                                  │               (no UI, first-party models)
                                  │
+                                 ├──────────────► cs-engines
+                                 │               optional external-process adapters
+                                 │               (KiTherm 3D thermal)
+                                 │
                                  ▼
   ┌────────────────────────── cs-app ─────────────────────────────┐
   │ Document: project + layer state + selection + 2D/3D cameras   │
@@ -47,7 +52,9 @@ tested without starting a window.
   └───────────────────────────────────────────────────────────────┘
 ```
 
-No network, AI provider or external process is required for this path.
+No network or AI provider is required. Core inspection and first-party
+analysis need no external process; optional connectivity uses KiCad's
+`kicad-cli` and optional higher-fidelity 3D thermal uses KiTherm.
 
 ## 2. Crate map
 
@@ -206,6 +213,23 @@ CFD/radiation, lossy or coupled lines, schematic net extraction, datasheet
 content extraction) are rejected or documented rather than silently
 approximated.
 
+### `crates/cs-engines`
+
+UI-independent adapters for optional external processes. They contain no
+physics of their own:
+
+- `kitherm` — probes `kicad-thermal`/`kitherm` through `env --json`, creates a
+  private temporary copy of the board, initializes KiTherm, maps ambient and
+  fixed top/bottom convection, adds per-reference heat sources, runs the
+  baseline case, and parses `results.json`/`fem_stats.json` into
+  `KithermResult` with tool/solver/mesh provenance, source temperatures and
+  warnings. Temporary meshes are discarded.
+
+External binaries and their licenses are not bundled. Missing tools, solver
+setup problems and process failures become explicit errors; the adapter never
+pretends a simulation ran. Elmer selection, cancellation and retained run
+workspaces are future work.
+
 ### `crates/cs-app`
 
 Application modules:
@@ -214,7 +238,7 @@ Application modules:
 |---|---|
 | `app.rs` | eframe application, load/dialog jobs, top/status chrome, keyboard shortcuts, screenshot mode, selection spec resolution |
 | `document.rs` | Open project workspace state: layer visibility, selection, net highlight, measurement, cameras, cached render data, current GPU scene |
-| `analysis.rs` | Analysis mode/thermal state, thermal readiness and solve dispatch, thermal overlay/result panel, power-state ownership/dispatch |
+| `analysis.rs` | Analysis mode/thermal state, thermal readiness and solve dispatch, thermal overlay/result panel, KiTherm external-run state/background polling/result panel, power-state ownership/dispatch |
 | `signal_ui.rs` | Selected-net signal state, microstrip extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
 | `power_ui.rs` | Power project-summary/netlist counts, connectivity-backed topology evidence, component/provenance/pin-net inspection, operating profiles/operating-point estimate, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
@@ -247,7 +271,8 @@ Application modules:
 - selection/hover/net highlight and measurement state,
 - `View2D` and `View3D` camera state,
 - `AnalysisState` (thermal settings/powers/result, SI state and the active
-  analysis mode, component inventory, operating profiles and loss entries),
+  analysis mode, component inventory, operating profiles and loss entries,
+  KiTherm environment/background receiver/result),
 - a cached `Arc<GpuScene>` and a dirty flag.
 
 `Document::ensure_scene` rebuilds the CPU scene when 3D layer visibility, net
@@ -361,6 +386,10 @@ and permits future result volumes/meshes to reuse the same path.
   currently synchronous on the UI thread. The ideal-CCM operating-point
   calculation is also synchronous and cheap. Very large waveforms and long
   external solves still need a future job/cancel path.
+- A KiTherm run is started on a `std::thread`; the Thermal panel polls an
+  `mpsc` receiver, stores the result only if the current request still matches
+  the request sent to the worker, and discards stale output otherwise. There
+  is no cancellation of the external process yet.
 
 There is no async runtime or network client in the core path.
 
@@ -439,11 +468,11 @@ exist today: `cs-core`, `cs-kicad`, `cs-analysis` and `cs-app`.
 | Datasheet retrieval | `cs-components` adapters planned | partial (datasheet URLs imported when present; no fetch/parse) |
 | Operating conditions | `cs-analysis` profiles + `cs-app` editor | partial (per-session profiles, ideal-CCM operating point and loss entries; no persistence) |
 | Electrical analysis | `cs-analysis` | partial (ideal lossless transmission line, ideal-CCM currents and first-order component losses; no circuit simulator) |
-| Thermal analysis | `cs-analysis` (board plane); full 3D adapter future | partial (steady-state 2D board plane) |
+| Thermal analysis | `cs-analysis` (board plane) + `cs-engines`/KiTherm (3D) | partial (steady-state 2D board plane plus optional KiTherm 3D source/package runs; no Elmer selection, airflow or transient) |
 | Current/return path | `cs-current` planned | Phase 4 |
 | Parasitic extraction | `cs-parasitics` planned | Phase 5 |
 | Electromagnetic analysis | `cs-em` planned | Phase 6 |
-| Simulation orchestration | `cs-analysis` present, generic engine interface planned | partial (direct thermal/SI/loss-to-thermal calls; no external job/cancel interface) |
+| Simulation orchestration | `cs-analysis` direct calls + `cs-engines` external adapter | partial (direct thermal/SI/loss-to-thermal calls and a background KiTherm run; no generic job/cancel interface) |
 | 2D renderer | `cs-app::view2d` | present |
 | 3D renderer | `cs-app::view3d` + `renderer3d` + `scene` | present |
 | Result processing | `cs-analysis` types + `cs-app` views; `cs-results` future | partial (in-memory thermal/SI/power results; no persistence/cache) |
@@ -505,6 +534,12 @@ Adapters must not claim a result is valid beyond its model. See
    Component-mix fallback hints and unresolved half-bridge cases must not drive
    automatic currents/losses without confirmation. Datasheet content and a
    persistent component library/cache are still missing.
+10. **KiTherm is a GPL external process with a temporary workspace.** It
+    requires an installed KiTherm plus Gmsh and a solver; SPARTA is AGPL.
+    Do not bundle those binaries without a licensing decision. Runs currently
+    lack cancellation/stale-process control, and the temporary mesh and
+    KiTherm project are discarded. Keep its source/body temperatures distinct
+    from a datasheet-grounded junction-temperature model.
 
 ## 10. Related documents
 

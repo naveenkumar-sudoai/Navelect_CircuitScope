@@ -19,7 +19,8 @@
 | BOM parsing | `csv` 1.4 + `calamine` 0.41 | Mature CSV and spreadsheet readers; no spreadsheet application needed |
 | File dialogs | `rfd` 0.15.4 | Native file/folder picker on Linux/macOS/Windows |
 | Screenshots | `image` + egui viewport screenshot | QA verification without platform-specific screen capture |
-| Analysis policy | First-party `cs-analysis` crate for first-order thermal/SI, component intelligence and losses; external adapters for full 3D/CFD/EM | Own models are testable and offline; restrictive external solvers stay isolated and optional |
+| Analysis policy | First-party `cs-analysis` for first-order thermal/SI, topology and losses; `cs-engines` for optional KiTherm 3D; other external adapters later | Own models are testable and offline; restrictive external solvers stay isolated and optional |
+| Higher-fidelity thermal | Optional external KiTherm 0.3.0 + Gmsh + SPARTA/SciPy | Real 3D source/package thermal via an installed GPL/AGPL stack; not bundled or required |
 
 ## 2. Desktop framework evaluation
 
@@ -144,6 +145,10 @@ later if they mature. We do not copy or depend on their code today.
 | `image` | 0.25.10 | MIT OR Apache-2.0 |
 | `env_logger` / `log` | 0.11.13 / 0.4.35 | MIT OR Apache-2.0 |
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 |
+
+Optional external tools observed/validated in the current environment (not
+linked or bundled): KiTherm v0.3.0 (GPL-3.0-or-later), Gmsh 4.15.2, SPARTA
+0.3.9 (AGPL-3.0), SciPy, KiCad `kicad-cli` 10.0.9. Elmer was not installed.
 
 Font assets:
 

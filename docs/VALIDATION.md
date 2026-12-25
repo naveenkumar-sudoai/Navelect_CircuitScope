@@ -2,7 +2,7 @@
 
 **Snapshot:** 2026-12-25 · v0.1.0 power-analysis preview<br>
 **Environment:** Fedora Linux 44, Rust stable 1.101.0, `kicad-cli` 10.0.9,
-Mesa llvmpipe software Vulkan
+optional KiTherm v0.3.0 + Gmsh 4.15.2 + SPARTA 0.3.9 (GPU), Mesa llvmpipe software Vulkan
 (no hardware DRM device in the session).
 
 This log records what was actually verified for import, geometry, rendering,
@@ -19,7 +19,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **95 tests passed, 0 failed**.
+Result at the snapshot: **99 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -43,13 +43,16 @@ Coverage by area:
   highlight, automation selection specs, drop entry selection, thermal
   overlay/mode gating, selected-net resolution and signal-analysis wiring,
   Power Analysis state/loss application, waveform loading, power-startup
-  options and loss-to-thermal wiring (23 tests).
+  options, thermal KiTherm request mapping and loss-to-thermal wiring (24 tests).
+- `cs-engines`: duplicate-power aggregation, mapped convention boundaries and
+  one opt-in real KiTherm execution (3 tests).
 - binary/CLI: display, thermal, signal-integrity, power and waveform option
   parsing, power operating conditions and invalid-value rejection (8 tests).
 
 The optional real-board test returns early if `CIRCUITSCOPE_REFERENCE_PCB` is
 unset; the optional reference power-project test similarly uses
-`CIRCUITSCOPE_REFERENCE_POWER_BOARD`. Both are included in the 95 count.
+`CIRCUITSCOPE_REFERENCE_POWER_BOARD`, and the KiTherm test uses
+`CIRCUITSCOPE_KITHERM_TEST_BOARD`. They are included in the 99 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -179,6 +182,17 @@ The automated analysis checks are:
   condition application/part selection and the Document-level
   switch-to-Thermal solve.
 
+### External KiTherm 3D thermal
+
+- Adapter unit tests aggregate duplicate component references, map the
+  top/bottom convection boundaries with the requested ambient/convection and
+  reject invalid/empty power requests.
+- The opt-in test runs the real KiTherm CLI on a private board copy when
+  `CIRCUITSCOPE_KITHERM_TEST_BOARD` is set, and checks positive power input,
+  a finite Tmax/Tmin result and one returned source.
+- The adapter records KiTherm/Gmsh/solver/backend/mesh provenance and keeps
+  the result distinct from the board-plane solver.
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -219,6 +233,14 @@ temperature, average 44.19 °C. The waveform was loaded through the
 running app. This validates the wiring, not device accuracy or a realistic
 capacitor application.
 
+**KiTherm 3D, SGP40-D-R4:** the optional adapter ran KiTherm v0.3.0 with
+Gmsh 4.15.2 and SPARTA 0.3.9 (GPU) on a private board copy, with U1 = 0.5 W,
+ambient 25 °C and top/bottom convection 10 W/m²K. The run used 25,693 nodes /
+108,822 tetrahedra and returned U1 source/body Tmax 117.76 °C in 9.22 s with
+0.5 W in and out. The independent first-party board-plane solver returns
+67.28–78.29 °C (average 69.62 °C). These are different models/domains, not
+competing values for one defined junction temperature.
+
 ## 5. Visual/interactive QA
 
 The real application was launched and viewport screenshots were captured via
@@ -240,6 +262,8 @@ Checked states:
   condition loading; SGP40 Power Analysis component/provenance detail, loss
   editor, waveform signal mapping, post-V×I loss table and the resulting
   thermal heatmap.
+- Thermal panel with the first-party board-plane result and the KiTherm 3D
+  engine section (not yet engine-checked in the screenshot state).
 
 State/CLI checks (these use the same document operations as the UI controls):
 
@@ -305,6 +329,9 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
   tested, but the final pointer-automation pass could not reliably deliver
   synthetic clicks in the current X11 session, so this specific UI path still
   needs a manual desktop pass;
+- the KiTherm Check engine and Run KiTherm 3D buttons; the adapter was run
+  directly through its opt-in test, while the button/background polling path
+  was not pointer-automated in this session;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);
@@ -355,6 +382,11 @@ some show external user projects. Do not publish those without permission.
   eye diagrams and multi-port S-parameters.
 - Full 3D/transient thermal, junction/package/case temperatures, current
   density, parasitic extraction and electromagnetic analysis.
+- KiTherm Elmer-solver selection, radiation/airflow/buoyancy/transient
+  options, adaptive meshing/sweeps, cancellation of an in-flight external
+  process and retained run workspaces; only the fixed-convection steady-state
+  default path was exercised. KiTherm source/body temperatures are not a
+  datasheet-grounded junction-temperature validation.
 - Diode-rectified/topology variants beyond the supported four-switch and
   synchronous buck/boost recognition (diode-rectified, transformer-isolated,
   parallel-device, multi-stage/ambiguous networks).

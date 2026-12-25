@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/cs-core",
+    "crates/cs-engines",
     "crates/cs-kicad",
     "crates/cs-analysis",
     "crates/cs-app",

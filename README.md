@@ -17,10 +17,11 @@ decoration.
 > connectivity through `kicad-cli`, recognizes supported power stages from the
 > pin/net graph, estimates ideal-CCM operating currents, computes first-order
 > component losses, imports LTspice CSV/TXT waveforms and can feed the
-> resulting losses into the thermal solver. It is not a full circuit simulator,
-> datasheet/provider extraction system, 3D CFD/EM solver or manufacturing
-> sign-off. Every displayed physical value comes from a computed model with
-> visible assumptions and limits.
+> resulting losses into the thermal solver. An optional KiTherm adapter can
+> run a real 3D Gmsh/SPARTA-or-SciPy board/package thermal case. It is not a
+> full circuit simulator, datasheet/provider extraction system, CFD/EM suite
+> or manufacturing sign-off. Every displayed physical value comes from a
+> computed model with visible assumptions and limits.
 
 ## What works today
 
@@ -44,6 +45,12 @@ decoration.
   coverage and explicit heat sources. The result is shown as a 2D/3D heatmap
   with hotspot and numeric read-out, readiness blockers, warnings and
   assumptions.
+- **Higher-fidelity 3D thermal (optional KiTherm adapter)** — when KiTherm and
+  its Gmsh/solver stack are installed, headless KiTherm runs on a private
+  temporary board copy with mapped heat powers, ambient and top/bottom
+  convection. Results include source temperatures, power balance, energy
+  error, tool/solver provenance, warnings and assumptions; the temporary mesh
+  is discarded. Elmer is not selected by this adapter.
 - **Signal integrity (first slice)** — selected-net outer-layer microstrip
   extraction from the board stackup with reference-plane coverage checks
   (`Z0`, effective εr, delay), plus an ideal-lossless transmission-line step
@@ -102,10 +109,12 @@ decoration.
 - `.kicad_pro` is resolved and JSON-validated, but its semantic project
   settings (net classes, text variables, design-rule overrides) are not yet
   surfaced.
-- **Thermal scope** — the solver currently models steady-state board-plane
+- **Thermal scope** — the built-in solver models steady-state board-plane
   conduction with top/bottom convection. It does not model package, junction
   or case temperatures, radiation, airflow/CFD, vertical via conduction or
-  transient heating.
+  transient heating. The optional KiTherm adapter is a separate 3D
+  source/package model with its own mesh, materials, vias and solver; neither
+  result is sign-off or a datasheet junction-temperature guarantee.
 - **Signal-integrity scope** — only zero-thickness outer-layer microstrip
   extraction and an ideal lossless step response are implemented. Inner-layer
   stripline, coplanar coupling, conductor thickness, solder mask, dispersion,
@@ -130,8 +139,14 @@ decoration.
   synchronous buck/boost, and splits current equally among parallel main
   inductors without DCR/current-sharing data. It never infers missing terminal
   conditions or device parameters.
-- Reports, saved projects, full solver orchestration and the external
-  higher-fidelity engines are later phases. See [ROADMAP.md](ROADMAP.md).
+- **KiTherm adapter scope** — external KiTherm runs use a temporary copy,
+  default KiTherm mesh/material/package settings, mapped powers/ambient/h and
+  the installed solver (SPARTA or SciPy through KiTherm). Elmer selection,
+  radiation/airflow/transient sweeps, cancellation of an in-flight external
+  run and retained run workspaces are not implemented. The temporary mesh is
+  discarded after parsing the JSON result.
+- Reports, saved projects, other higher-fidelity engines and generic solver
+  orchestration are later phases. See [ROADMAP.md](ROADMAP.md).
 - Windows and macOS builds are not yet verified, and CI is not configured yet.
 
 ## Quick start — Fedora
@@ -159,6 +174,11 @@ Schematic netlist export is optional and uses an installed `kicad-cli` on
 `PATH`; set `CIRCUITSCOPE_KICAD_CLI=/path/to/kicad-cli` to override it. Without
 it, board/schematic/BOM import and analysis still work, and the missing
 connectivity is reported explicitly.
+
+Optional 3D KiTherm runs use the `kicad-thermal` command on `PATH` (override
+with `CIRCUITSCOPE_KITHERM`). KiTherm must find Gmsh and a solver; its own
+`env` check is surfaced in the Thermal panel and no run starts unless it reports
+ready.
 
 A GPU-capable Vulkan driver is recommended. On a machine without hardware
 Vulkan, Mesa's software rasterizer (`llvmpipe`) is sufficient to run but slow.
@@ -231,6 +251,7 @@ circuitscope board.kicad_pcb --view 2d --panel analysis --analysis power \
 cs-core      UI-independent board model, units, validation findings
 cs-kicad     S-expression reader + board/schematic/BOM import + KiCad netlist extraction
 cs-analysis  thermal, SI, connectivity/topology, operating-point and loss engines (no UI)
+cs-engines   optional external-process adapters (currently KiTherm 3D thermal)
 cs-app       eframe/egui workbench, 2D canvas, wgpu 3D renderer, inspector
 ```
 
@@ -276,6 +297,14 @@ input `VIN+`, output `VOUT+`). A 24 V→12 V, 5 A case gives ideal duty 0.5,
 input current 2.5 A and 5 A total inductor current. No thermal result is
 claimed because the `.kicad_pcb` has no geometry.
 
+Optional higher-fidelity thermal was validated on SGP40-D-R4 with the installed
+KiTherm 0.3.0 + Gmsh 4.15.2 + SPARTA 0.3.9 stack. For U1 = 0.5 W, ambient
+25 °C and top/bottom convection 10 W/m²K, the adapter run used 25,693 nodes /
+108,822 tetrahedra (SPARTA GPU) and reported a 117.76 °C U1 source/body
+temperature. The independent 2D board-plane solver reports 67.28–78.29 °C
+(average 69.62 °C); those are different models/domains, not two estimates of
+the same temperature.
+
 The rotation and back-side placement convention was verified by checking that
 imported pad centres land near same-net track endpoints/vias across real
 boards: 74.3 %, 66.8 % and 90.3 % of the testable pad centres respectively.
@@ -291,15 +320,18 @@ cargo test -p circuitscope-kicad --test import_boards imports_optional_real_boar
 export CIRCUITSCOPE_REFERENCE_POWER_BOARD=/path/to/power.kicad_pcb
 cargo test -p circuitscope-analysis \
   operating_point::tests::optional_reference_four_switch_project_operating_point -- --nocapture
+
+CIRCUITSCOPE_KITHERM_TEST_BOARD=/path/to/board.kicad_pcb \
+  cargo test -p circuitscope-engines optional_external_kitherm_run -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **95 tests**, all passing. The suite now covers
+At the 0.1.0 snapshot this is **99 tests**, all passing. The suite now covers
 analytical thermal balance, microstrip/reflection waveforms, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform
-normalization and the loss-to-thermal path in addition to the foundation
-tests. With Rust 1.101.0,
+normalization, a real headless KiTherm 3D thermal path and the
+loss-to-thermal workflow in addition to the foundation tests. With Rust 1.101.0,
 `cargo fmt --all -- --check` and
 `cargo clippy --workspace --all-targets -- -D warnings` also pass.
 

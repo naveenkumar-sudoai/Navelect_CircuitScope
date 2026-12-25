@@ -16,9 +16,11 @@ provenance, operating profiles, first-order component loss models, LTspice
 waveform import and a loss-to-thermal workflow. KiCad schematic connectivity is
 now extracted through `kicad-cli`, component pin/net data is attached to the
 inventory, and supported four-switch/synchronous power stages are recognized
-from that connectivity with ideal-CCM operating-point estimates. These are
-deliberately narrow models with explicit limits; datasheet content, full 3D
-thermal/CFD, EM, parasitic and current-density analysis are not implemented.
+from that connectivity with ideal-CCM operating-point estimates. An optional
+external KiTherm adapter now runs real headless 3D thermal cases through
+KiTherm/Gmsh and its solver. These are deliberately narrow models with explicit
+limits; datasheet content, general CFD/radiation/airflow/transient thermal, EM,
+parasitic and current-density analysis are not implemented.
 
 The Phase 1 foundation is usable. It is not a completed product.
 
@@ -259,6 +261,30 @@ The Phase 1 foundation is usable. It is not a completed product.
     `--pout`, `--fsw`, `--duty` and select a schematic-only inventory part
     with `--power-component`.
 
+### External 3D thermal (KiTherm)
+
+- New UI-independent `cs-engines` crate hosts external-process adapters.
+- KiTherm adapter:
+  - probes `kicad-thermal`/`kitherm` (override `CIRCUITSCOPE_KITHERM`) with
+    `env --json`; reports version, Gmsh, SPARTA/SciPy, GPU and optional Elmer
+    availability, and refuses to run when the engine is not ready;
+  - copies the board (and matching `.kicad_pro`) into a private temp directory;
+    runs `init`, maps ambient and fixed top/bottom convection boundaries,
+    adds per-reference heat sources, runs the `baseline` case with JSON output,
+    parses `results.json`/`fem_stats.json`, and discards the temporary mesh;
+  - maps only ambient, top/bottom convection and component heat powers; KiTherm
+    keeps its own material/mesh/via/package assumptions;
+  - returns source temperatures, power balance, energy error, solver/backend,
+    mesh counts, tool/solver provenance, assumptions, warnings and timing.
+- Thermal panel integration:
+  - an explicit Check KiTherm action reports readiness/blockers;
+  - the 3D run starts on a background thread, the UI polls for completion and
+    discards results whose input request changed while running;
+  - the result shows source/body temperatures and clearly separates itself from
+    the 2D board-plane result.
+  - an in-flight external process cannot yet be cancelled, and raw run
+    workspaces are not retained.
+
 ### Platform/operations
 
 - Background import thread (UI is not blocked by parsing).
@@ -271,7 +297,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 95 tests
+cargo test --workspace --locked      # 99 tests
 ```
 
 Current count after the last additions:
@@ -283,11 +309,13 @@ Current count after the last additions:
 - `cs-analysis`: 38 tests (4 thermal, 10 signal-integrity/geometry, 3 component
   inventory, 3 power-stage recognition, 6 operating-point, 6 operating/loss and
   6 LTspice-waveform).
-- `cs-app` library tests: 23.
+- `cs-engines`: 3 tests (2 KiTherm adapter unit tests and 1 opt-in external
+  KiTherm run).
+- `cs-app` library tests: 24.
 - Binary/CLI tests: 8.
-- **Total: 95**. Optional external-board and external-power-board tests are
-  included; they return early unless `CIRCUITSCOPE_REFERENCE_PCB` or
-  `CIRCUITSCOPE_REFERENCE_POWER_BOARD` is set.
+- **Total: 99**. Optional external-board, external-power-board and
+  external-KiTherm tests are included; they return early unless the matching
+  environment variable is set.
 
 Tests cover:
 
@@ -326,6 +354,8 @@ Tests cover:
   unmatched-component reporting and Document-level switch-to-Thermal solve;
 - CLI parsing for `--analysis power`, `--waveform` and power operating
   conditions/component selection.
+- KiTherm adapter boundary/source mapping, duplicate-power aggregation and
+  opt-in real engine execution.
 
 External-board smoke/regression checks (`CIRCUITSCOPE_REFERENCE_PCB`) were run
 against:
@@ -381,6 +411,13 @@ Real-board checks run through the application at this snapshot:
   duty 0.5, input current 2.5 A and 5 A total inductor current; a 2.5 A
   equal-share estimate per parallel inductor is explicitly labelled. The empty
   placeholder PCB means no thermal result is claimed.
+- **KiTherm 3D thermal, SGP40-D-R4:** the optional adapter ran headless
+  KiTherm v0.3.0 with Gmsh 4.15.2, SPARTA 0.3.9 (GPU) and mapped U1 = 0.5 W,
+  ambient 25 °C, top/bottom h = 10 W/m²K. It used 25,693 nodes / 108,822
+  tetrahedra, reported U1 source/body Tmax 117.76 °C in 9.22 s, and matched
+  the 0.5 W power balance. The independent 2D board-plane result for the same
+  heat input is 67.28–78.29 °C (average 69.62 °C) — a different model/domain,
+  not a contradiction of the KiTherm result.
 
 Additional verification in the handoff environment:
 
@@ -439,6 +476,8 @@ captured for:
 - connectivity/topology/operating-point: four-switch netlist summary,
   high-confidence four-switch topology evidence, input/output/switch-node
   identification and 24 V→12 V / 5 A condition fields;
+- Thermal panel with KiTherm 3D engine section and the first-party board-plane
+  result/heatmap;
 - 4-layer `sneaky_assistant` board: 2D and 3D exploded stack;
 - valid empty board;
 - bad path error state.
@@ -470,8 +509,11 @@ compositing were exercised; performance on real GPUs is not benchmarked.
   modeling.
 - LTspice binary `.raw` import and circuit simulation (text/CSV import is
   implemented).
-- Full 3D thermal/CFD, junction/package/case temperatures, radiation, airflow
-  and transient heating.
+- General 3D CFD/radiation/airflow/transient thermal analysis and a
+  datasheet-grounded junction-temperature model. KiTherm steady-state 3D
+  source/package operation is integrated separately; Elmer selection,
+  adaptive/airflow experiments, run cancellation and retained workspaces are
+  not.
 - Current-density, parasitic-extraction and full-wave electromagnetic solvers.
 - Inner-layer stripline, coplanar coupling, conductor-thickness/dispersion/
   loss-aware signal integrity, crosstalk and eye diagrams.
@@ -527,6 +569,14 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 17. LTspice import is text/CSV only and currently runs the file dialog/parse on
     the UI thread. Binary `.raw` files and very large waveforms need a future
     background/reader path.
+18. KiTherm runs use a temporary board copy and its default mesh/material/via
+    model. The UI does not yet cancel an in-flight external process, retain the
+    mesh/project workspace for inspection, or select Elmer/adaptive/airflow
+    options. KiTherm is GPL-3.0-or-later and SPARTA is AGPL-3.0; they remain
+    external tools and are not bundled.
+19. The KiTherm source/body temperature is not a datasheet junction
+    temperature. Package/die/interface semantics must be matched to the part
+    and thermal stack before using it for a design limit.
 
 ## Immediate next steps
 
@@ -538,9 +588,9 @@ compositing were exercised; performance on real GPUs is not benchmarked.
    persistent component database/cache; extend operating point beyond ideal CCM
    with ripple/transition/data-sheet-aware models.
 5. Persist operating profiles, component evidence and loss entries; move
-   LTspice file parsing and solver work to background jobs; then design the
-   generic solver-adapter contract and run a KiTherm feasibility spike with
-   external-process isolation and a validation case.
+   LTspice file parsing and remaining solver work to background jobs; evolve
+   the adapter contract with cancellation/progress and retain optional
+   KiTherm workspaces, then extend to Elmer/sweeps and other external engines.
 6. Extend the analysis slice: temperature-dependent loss models, package/via
    thermal paths and transient cases, then inner-layer stripline and loss-aware
    signal integrity; add current-density and EM only through validated
