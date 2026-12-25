@@ -19,6 +19,8 @@ pub(crate) const C_NS_PER_MM: f64 = 1.0e6 / 299_792_458.0;
 const MAX_BOUNCES: usize = 2048;
 const WAVEFORM_SAMPLES: usize = 1024;
 const MAX_ELECTRICAL_LENGTH_RATIO: f64 = 200.0;
+const MU0_H_PER_M: f64 = 4.0e-7 * PI;
+const C_M_PER_S: f64 = 299_792_458.0;
 /// Below this fraction the continuous-reference microstrip model is not
 /// meaningful enough to report even as a first-order estimate.
 const REFERENCE_COVERAGE_MIN: f64 = 0.50;
@@ -52,6 +54,39 @@ pub struct StriplineParameters {
     pub z0_ohm: f64,
     pub eps_eff: f64,
     pub delay_ns_per_mm: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SignalLossSettings {
+    pub frequency_hz: f64,
+    pub copper_conductivity_s_m: f64,
+    pub dielectric_loss_tangent: f64,
+}
+
+impl Default for SignalLossSettings {
+    fn default() -> Self {
+        Self {
+            frequency_hz: 100.0e6,
+            copper_conductivity_s_m: 5.8e7,
+            dielectric_loss_tangent: 0.02,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SignalLossResult {
+    pub settings: SignalLossSettings,
+    pub skin_depth_um: f64,
+    pub surface_resistance_ohm_sq: f64,
+    pub conductor_resistance_ohm_per_m: f64,
+    pub conductor_attenuation_db_per_mm: f64,
+    pub dielectric_attenuation_db_per_mm: f64,
+    pub total_attenuation_db_per_mm: f64,
+    pub conductor_attenuation_db: f64,
+    pub dielectric_attenuation_db: f64,
+    pub total_attenuation_db: f64,
+    pub warnings: Vec<String>,
+    pub assumptions: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -204,6 +239,8 @@ pub enum SignalError {
     InvalidTermination,
     #[error("Source voltage must be finite.")]
     InvalidVoltage,
+    #[error("Loss settings are invalid: {0}")]
+    InvalidLossSettings(String),
     #[error(
         "Rise time is more than 200× the line delay; this is an electrically short interconnect. \
          Use a lumped model or a shorter rise time."
@@ -303,6 +340,126 @@ pub fn stripline_parameters(
         z0_ohm: z0,
         eps_eff,
         delay_ns_per_mm,
+    })
+}
+
+/// First-order conductor/dielectric attenuation at one frequency.
+///
+/// Conductor loss uses the skin-depth surface resistance and the TEM relation
+/// `alpha_c = R'/(2 Z0)`, with a simple current-perimeter approximation:
+/// microstrip `R' = Rs(1/W + 1/(W + 2h))`; stripline `R' = 1.5 Rs/W` for one
+/// strip and two return planes. Dielectric loss uses the usual microstrip
+/// filling-factor expression or the homogeneous stripline expression. This is
+/// an order-of-magnitude design estimate, not a field-solver or eye model.
+pub fn signal_loss(
+    line: &SignalLine,
+    settings: SignalLossSettings,
+) -> Result<SignalLossResult, SignalError> {
+    if !settings.frequency_hz.is_finite()
+        || settings.frequency_hz <= 0.0
+        || !settings.copper_conductivity_s_m.is_finite()
+        || settings.copper_conductivity_s_m <= 0.0
+        || !settings.dielectric_loss_tangent.is_finite()
+        || settings.dielectric_loss_tangent < 0.0
+    {
+        return Err(SignalError::InvalidLossSettings(
+            "frequency and conductivity must be finite/positive and the dielectric loss tangent must be finite/non-negative"
+                .to_owned(),
+        ));
+    }
+    if !line.width_mm.is_finite()
+        || line.width_mm <= 0.0
+        || !line.dielectric_height_mm.is_finite()
+        || line.dielectric_height_mm <= 0.0
+        || !line.eps_eff.is_finite()
+        || line.eps_eff <= 0.0
+        || !line.z0_ohm.is_finite()
+        || line.z0_ohm <= 0.0
+    {
+        return Err(SignalError::InvalidGeometry(
+            "loss model needs finite positive width, dielectric height, effective permittivity and impedance"
+                .to_owned(),
+        ));
+    }
+    let frequency = settings.frequency_hz;
+    let conductivity = settings.copper_conductivity_s_m;
+    let tan_delta = settings.dielectric_loss_tangent;
+    let skin_depth_m = (1.0 / (PI * frequency * MU0_H_PER_M * conductivity)).sqrt();
+    let surface_resistance = 1.0 / (conductivity * skin_depth_m);
+    let width_m = line.width_mm * 1.0e-3;
+    let height_m = line.dielectric_height_mm * 1.0e-3;
+    let resistance_per_m = match line.line_kind {
+        LineKind::Microstrip => {
+            surface_resistance * (1.0 / width_m + 1.0 / (width_m + 2.0 * height_m))
+        }
+        LineKind::Stripline => surface_resistance * 1.5 / width_m,
+    };
+    let conductor_np_per_m = resistance_per_m / (2.0 * line.z0_ohm);
+    let conductor_db_per_mm = conductor_np_per_m * 8.686 / 1000.0;
+    let dielectric_np_per_m = match line.line_kind {
+        LineKind::Microstrip => {
+            if line.dielectric_er <= 1.0 + 1.0e-12 || line.eps_eff <= 1.0 + 1.0e-12 {
+                0.0
+            } else {
+                (PI * frequency / C_M_PER_S)
+                    * (line.dielectric_er / line.eps_eff.sqrt())
+                    * ((line.eps_eff - 1.0) / (line.dielectric_er - 1.0))
+                    * tan_delta
+            }
+        }
+        LineKind::Stripline => (PI * frequency / C_M_PER_S) * line.eps_eff.sqrt() * tan_delta,
+    };
+    let dielectric_db_per_mm = dielectric_np_per_m * 8.686 / 1000.0;
+    let total_db_per_mm = conductor_db_per_mm + dielectric_db_per_mm;
+    let conductor_attenuation_db = conductor_db_per_mm * line.length_mm;
+    let dielectric_attenuation_db = dielectric_db_per_mm * line.length_mm;
+    let total_attenuation_db = total_db_per_mm * line.length_mm;
+    let mut warnings = Vec::new();
+    match line.copper_thickness_mm {
+        Some(thickness) if thickness > 0.0 => {
+            if thickness * 1.0e-3 < 2.0 * skin_depth_m {
+                warnings.push(format!(
+                    "Copper thickness {:.3} mm is below two skin depths ({:.3} mm at this frequency); \
+                     the surface-resistance conductor estimate may overstate loss.",
+                    thickness,
+                    2.0 * skin_depth_m * 1000.0
+                ));
+            }
+        }
+        _ => warnings.push(
+            "Signal copper thickness is unknown; the surface-resistance conductor estimate assumes a \
+             thick conductor."
+                .to_owned(),
+        ),
+    }
+    if line.line_kind == LineKind::Stripline && line.reference_layers.len() > 1 {
+        warnings.push(
+            "The stripline conductor estimate treats both return planes as identical and in parallel."
+                .to_owned(),
+        );
+    }
+    Ok(SignalLossResult {
+        settings,
+        skin_depth_um: skin_depth_m * 1.0e6,
+        surface_resistance_ohm_sq: surface_resistance,
+        conductor_resistance_ohm_per_m: resistance_per_m,
+        conductor_attenuation_db_per_mm: conductor_db_per_mm,
+        dielectric_attenuation_db_per_mm: dielectric_db_per_mm,
+        total_attenuation_db_per_mm: total_db_per_mm,
+        conductor_attenuation_db,
+        dielectric_attenuation_db,
+        total_attenuation_db,
+        warnings,
+        assumptions: vec![
+            "First-order attenuation at the user-set frequency, conductivity and dielectric loss tangent; conductivity/tanδ are user assumptions, not extracted stackup data."
+                .to_owned(),
+            "Conductor loss uses αc = R'/(2Z0) with skin-depth surface resistance; microstrip R' = Rs(1/W + 1/(W+2h)), stripline R' = 1.5 Rs/W."
+                .to_owned(),
+            "Dielectric loss uses the standard microstrip filling-factor formula or the homogeneous TEM stripline expression."
+                .to_owned(),
+            "No surface roughness, finite-thickness correction, edge-current concentration, dispersion, solder mask, radiation, vias/connectors, NEXT/FEXT or eye-diagram analysis is included."
+                .to_owned(),
+        ],
     })
 }
 
@@ -1058,6 +1215,72 @@ mod tests {
             "expected effective permittivity near 3.27, got {}",
             parameters.eps_eff
         );
+    }
+
+    #[test]
+    fn first_order_loss_matches_the_standard_microstrip_equations() {
+        let line = line();
+        let settings = SignalLossSettings {
+            frequency_hz: 1.0e9,
+            copper_conductivity_s_m: 5.8e7,
+            dielectric_loss_tangent: 0.02,
+        };
+        let loss = signal_loss(&line, settings).unwrap();
+        assert!((loss.skin_depth_um - 2.0898068).abs() < 1.0e-5);
+        assert!((loss.surface_resistance_ohm_sq - 0.0082502265).abs() < 1.0e-9);
+        assert!((loss.conductor_attenuation_db_per_mm - 0.00273252).abs() < 1.0e-5);
+        assert!((loss.dielectric_attenuation_db_per_mm - 0.00297624).abs() < 1.0e-5);
+        assert!(loss.total_attenuation_db > 0.0);
+        assert!(
+            (loss.total_attenuation_db - loss.total_attenuation_db_per_mm * line.length_mm).abs()
+                < 1.0e-12
+        );
+    }
+
+    #[test]
+    fn loss_handles_stripline_zero_tangent_and_missing_thickness() {
+        let settings = SignalLossSettings {
+            frequency_hz: 1.0e9,
+            copper_conductivity_s_m: 5.8e7,
+            dielectric_loss_tangent: 0.02,
+        };
+        let mut stripline = line();
+        stripline.line_kind = LineKind::Stripline;
+        stripline.dielectric_height_mm = 0.4175;
+        stripline.width_mm = 0.2;
+        stripline.z0_ohm = 43.325350;
+        stripline.eps_eff = 4.3;
+        stripline.reference_layers = vec!["F.Cu".to_owned(), "In2.Cu".to_owned()];
+        let loss = signal_loss(&stripline, settings).unwrap();
+        assert!((loss.conductor_attenuation_db_per_mm - 0.00620262).abs() < 1.0e-5);
+        assert!((loss.dielectric_attenuation_db_per_mm - 0.00377497).abs() < 1.0e-5);
+
+        let mut no_dielectric_loss = line();
+        no_dielectric_loss.copper_thickness_mm = None;
+        let loss = signal_loss(
+            &no_dielectric_loss,
+            SignalLossSettings {
+                dielectric_loss_tangent: 0.0,
+                ..settings
+            },
+        )
+        .unwrap();
+        assert_eq!(loss.dielectric_attenuation_db_per_mm, 0.0);
+        assert!(
+            loss.warnings
+                .iter()
+                .any(|warning| warning.contains("thickness is unknown"))
+        );
+        assert!(matches!(
+            signal_loss(
+                &no_dielectric_loss,
+                SignalLossSettings {
+                    frequency_hz: 0.0,
+                    ..settings
+                }
+            ),
+            Err(SignalError::InvalidLossSettings(_))
+        ));
     }
 
     #[test]

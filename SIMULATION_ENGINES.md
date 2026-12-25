@@ -358,10 +358,13 @@ U-loop extraction use installed external stacks:
   response with source/load reflections and a finite-rise edge. A single
   symmetric coupled-microstrip aggressor/victim pair gets a Hammerstad–Jensen
   even/odd modal estimate from the nearest parallel edge spacing (coupling
-  coefficient, modal impedances, εeff and delays). NEXT/FEXT crosstalk voltages,
-  stripline/coplanar/multi-aggressor coupling, conductor thickness/surface
-  finish in microstrip, dispersion, conductor/dielectric loss, branch/stub
-  topology, eye diagrams and full-wave extraction are not implemented.
+  coefficient, modal impedances, εeff and delays), plus a user-set first-order
+  attenuation estimate (skin-depth/surface resistance conductor loss and
+  standard dielectric attenuation). NEXT/FEXT crosstalk voltages,
+  stripline/coplanar/multi-aggressor coupling, surface roughness,
+  finite-thickness/edge-current corrections, conductor thickness/surface
+  finish in microstrip, dispersion, branch/stub topology, eye diagrams and
+  full-wave extraction are not implemented.
 - **Power project understanding and losses:** schematic symbols/properties, BOM
   CSV/TSV/XLSX rows and optional KiCad `kicad-cli` netlist connectivity are
   reconciled into a provenance-labelled component/net graph. Supported

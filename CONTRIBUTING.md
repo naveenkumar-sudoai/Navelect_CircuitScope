@@ -143,6 +143,9 @@ cargo run --release -- board.kicad_pcb --view 3d --scene stack \
 - Coupled-microstrip changes must retain the published-example/fixture checks
   and must not label the modal coupling coefficient as a NEXT/FEXT voltage or
   imply stripline/multi-aggressor support.
+- Line-loss changes must keep user material assumptions, skin-depth/
+  thickness warnings and the formula limits visible; do not present the
+  estimate as a lossy-transient, eye, roughness or field-solver result.
 - Add small synthetic BOM/workbook/waveform fixtures for parser behavior.
   Provider/datasheet network work must be optional and provenance-preserving.
 - Keep the Power Analysis UI limitations text in sync with the implemented

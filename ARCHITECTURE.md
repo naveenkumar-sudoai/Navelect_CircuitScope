@@ -212,7 +212,10 @@ The current slice contains:
   transmission line is then simulated in the time domain for a
   finite-rise step, source/load reflection coefficients and sampled
   source/load waveforms. Exposes `SignalLine`, `Termination`, `StepResponse`
-  and `SignalError`.
+  and `SignalError`. A separate first-order attenuation estimator uses
+  skin-depth/surface resistance and standard dielectric-loss expressions at a
+  user-set frequency/conductivity/tanδ; it is not a lossy transient or
+  field-solver model.
 - `coupling` — symmetric coupled-microstrip even/odd modal analysis using the
   Hammerstad–Jensen static formulas. Extracts the nearest nearly-parallel
   aggressor/victim edge spacing from track geometry on one outer microstrip
@@ -290,7 +293,7 @@ Application modules:
 | `datasheet_ui.rs` | Component-scoped local PDF datasheet reader: background/blocking pdftotext extraction, searchable reference text and explicit extraction/tool provenance |
 | `assistant_ui.rs` | Off-by-default optional AI command controls, report-context review dispatch, timeout/error display and advisory output labeling |
 | `report.rs` | Markdown engineering report renderer and explicit-path export for the current session |
-| `signal_ui.rs` | Selected-net signal state, microstrip/stripline extraction dispatch, result panel, waveform playback/plots, aggressor/victim modal coupling section and impedance-input formatting |
+| `signal_ui.rs` | Selected-net signal state, microstrip/stripline extraction dispatch, result panel, waveform playback/plots, aggressor/victim modal coupling, first-order loss inputs/readouts and impedance-input formatting |
 | `power_ui.rs` | Power project-summary/netlist counts, connectivity-backed topology evidence, component/provenance/pin-net inspection, operating profiles/operating-point estimate, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
 | `shapes.rs` | Backwards-compatible re-export of `cs-core::pad_geometry` for 2D/3D pads |
@@ -646,6 +649,12 @@ Adapters must not claim a result is valid beyond its model. See
     stripline/multi-aggressor coupling, dispersion, vias and field-solver
     validation are absent; the coupling coefficient must not be read as a
     crosstalk voltage.
+17. **Line loss is a formula estimate.** User-supplied conductivity and loss
+    tangent drive a surface-resistance conductor perimeter approximation and
+    standard dielectric attenuation. Roughness, finite-thickness/edge-current
+    corrections, dispersion, radiation, lossy transients and field-solver
+    validation are absent; stackup copper/loss-tangent values are not
+    automatically taken from the board.
 
 ## 10. Related documents
 

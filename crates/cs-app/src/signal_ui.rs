@@ -1,8 +1,9 @@
 //! Signal-integrity workspace UI and first-order transmission-line results.
 
 use circuitscope_analysis::{
-    CoupledPairAnalysis, LineKind, SignalError, SignalLine, StepResponse, Termination,
-    analyze_coupled_microstrip, extract_signal_line, net_layer_lengths, simulate_step_response,
+    CoupledPairAnalysis, LineKind, SignalError, SignalLine, SignalLossSettings, StepResponse,
+    Termination, analyze_coupled_microstrip, extract_signal_line, net_layer_lengths, signal_loss,
+    simulate_step_response,
 };
 use circuitscope_core::{Board, ItemRef};
 use eframe::egui::{
@@ -24,6 +25,7 @@ pub struct SignalIntegrityState {
     pub coupling_aggressor: Option<String>,
     pub coupling: Option<CoupledPairAnalysis>,
     pub coupling_error: Option<String>,
+    pub loss: SignalLossSettings,
     pub error: Option<String>,
     pub animation_time_ns: f64,
     pub playing: bool,
@@ -40,6 +42,7 @@ impl Default for SignalIntegrityState {
             coupling_aggressor: None,
             coupling: None,
             coupling_error: None,
+            loss: SignalLossSettings::default(),
             error: None,
             animation_time_ns: 0.0,
             playing: false,
@@ -211,9 +214,9 @@ pub fn show(
             });
             ui.label(
                 RichText::new(
-                    "First-order outer-layer microstrip or inner-layer stripline geometry plus an \
-                     ideal lossless step response. Not a full-wave EM, eye-diagram, crosstalk or \
-                     dielectric/conductor-loss simulation.",
+                    "First-order microstrip/stripline geometry, ideal lossless step response and a \
+                     user-configured attenuation estimate. Not a field solver, eye diagram, \
+                     NEXT/FEXT or full lossy-transient simulation.",
                 )
                 .font(FontId::new(10.5, egui::FontFamily::Proportional))
                 .color(theme::TEXT_DIM),
@@ -382,6 +385,9 @@ pub fn show(
                 ui.add_space(6.0);
                 section_label(ui, "Extracted line");
                 line_result(ui, line);
+            }
+            if let Some(line) = signal.line.clone() {
+                loss_section(ui, &line, &mut signal.loss);
             }
             waveform_section(ui, signal);
             coupling_section(ui, board, signal);
@@ -588,6 +594,130 @@ fn line_result(ui: &mut Ui, line: &SignalLine) {
                 .font(FontId::new(10.0, egui::FontFamily::Proportional))
                 .color(theme::WARNING),
         );
+    }
+}
+
+fn loss_section(ui: &mut Ui, line: &SignalLine, settings: &mut SignalLossSettings) {
+    ui.add_space(6.0);
+    crate::widgets::hairline(ui);
+    ui.add_space(6.0);
+    section_label(ui, "First-order loss estimate");
+    ui.label(text_dim(
+        "Skin-depth/surface-resistance conductor loss and standard dielectric attenuation at the user-set frequency. Not a field solver, eye diagram, radiation or NEXT/FEXT model.",
+        9.5,
+    ));
+    let mut frequency_mhz = settings.frequency_hz / 1.0e6;
+    let mut conductivity_ms_m = settings.copper_conductivity_s_m / 1.0e6;
+    let mut loss_tangent = settings.dielectric_loss_tangent;
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(text_dim("Frequency", 10.2));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut frequency_mhz)
+                        .speed(10.0)
+                        .range(0.1..=100_000.0)
+                        .fixed_decimals(2)
+                        .suffix(" MHz"),
+                )
+                .changed();
+        });
+    });
+    ui.horizontal(|ui| {
+        ui.label(text_dim("Copper σ", 10.2));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut conductivity_ms_m)
+                        .speed(0.5)
+                        .range(1.0..=100.0)
+                        .fixed_decimals(1)
+                        .suffix(" MS/m"),
+                )
+                .changed();
+        });
+    });
+    ui.horizontal(|ui| {
+        ui.label(text_dim("Loss tangent", 10.2));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut loss_tangent)
+                        .speed(0.001)
+                        .range(0.0..=1.0)
+                        .fixed_decimals(4),
+                )
+                .changed();
+        });
+    });
+    if changed {
+        settings.frequency_hz = frequency_mhz * 1.0e6;
+        settings.copper_conductivity_s_m = conductivity_ms_m * 1.0e6;
+        settings.dielectric_loss_tangent = loss_tangent;
+    }
+    ui.label(text_dim(
+        "Conductivity and loss tangent are user assumptions; the board stackup loss tangent is not used.",
+        9.1,
+    ));
+    match signal_loss(line, *settings) {
+        Ok(loss) => {
+            metric_row(ui, "Skin depth", format!("{:.3} µm", loss.skin_depth_um));
+            metric_row(
+                ui,
+                "Surface resistance",
+                format!("{:.5} Ω/sq", loss.surface_resistance_ohm_sq),
+            );
+            metric_row(
+                ui,
+                "Conductor R'",
+                format!("{:.3} Ω/m", loss.conductor_resistance_ohm_per_m),
+            );
+            metric_row(
+                ui,
+                "Conductor loss",
+                format!("{:.5} dB/mm", loss.conductor_attenuation_db_per_mm),
+            );
+            metric_row(
+                ui,
+                "Dielectric loss",
+                format!("{:.5} dB/mm", loss.dielectric_attenuation_db_per_mm),
+            );
+            metric_row(
+                ui,
+                "Total loss",
+                format!("{:.5} dB/mm", loss.total_attenuation_db_per_mm),
+            );
+            metric_row(
+                ui,
+                "Over line length",
+                format!(
+                    "{:.4} dB / {:.2} mm",
+                    loss.total_attenuation_db, line.length_mm
+                ),
+            );
+            for warning in &loss.warnings {
+                ui.label(
+                    RichText::new(format!("• {warning}"))
+                        .font(FontId::new(9.4, egui::FontFamily::Proportional))
+                        .color(theme::WARNING),
+                );
+            }
+            egui::CollapsingHeader::new("Loss-model assumptions")
+                .default_open(false)
+                .show(ui, |ui| {
+                    for assumption in &loss.assumptions {
+                        ui.label(text_dim(format!("• {assumption}"), 9.2));
+                    }
+                });
+        }
+        Err(error) => {
+            ui.label(
+                RichText::new(error.to_string())
+                    .font(FontId::new(9.8, egui::FontFamily::Proportional))
+                    .color(theme::ERROR),
+            );
+        }
     }
 }
 

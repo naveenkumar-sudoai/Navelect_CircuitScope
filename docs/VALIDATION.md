@@ -24,7 +24,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **155 tests passed, 0 failed**.
+Result at the snapshot: **157 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -45,7 +45,8 @@ Coverage by area:
   analytics/terminal handling (6 tests) plus RLC switching-ringing analytics
   (3 tests) and revision summary/diff cases (4 tests); the 14 signal tests
   include microstrip, stripline, fixture import, asymmetric-spacing and
-  reflection cases, plus 6 coupled-microstrip modal/geometry cases.
+  reflection cases, plus 6 coupled-microstrip modal/geometry cases and 2
+  first-order loss cases.
 - `cs-app`: polygon-with-holes/islands, pad shapes/rotation, 2D hit-testing,
   2D bottom-view coordinate round-trip, 3D ray-AABB and projected picking,
   scene generation for board/stack, visibility switching, selection/net
@@ -56,7 +57,8 @@ Coverage by area:
   selection/request construction, background current solve and loss-to-thermal
   wiring, RLC workspace response tests and an opt-in background FastHenry
   run, report rendering/write, Revision Lab baseline import/diff and
-  datasheet extraction, optional-AI review and coupling state (43 tests).
+  datasheet extraction, optional-AI review, coupling state and report loss
+  rendering (44 tests).
 - `cs-engines`: KiTherm duplicate-power/convention-boundary checks and opt-in
   real KiTherm run; FastHenry deck construction, `Zc.mat` parsing, invalid
   dimensions, the opt-in real U-loop run, and pdftotext probe/missing-file/
@@ -72,7 +74,7 @@ unset; the optional reference power-project test similarly uses
 `CIRCUITSCOPE_REFERENCE_POWER_BOARD`, the KiTherm test uses
 `CIRCUITSCOPE_KITHERM_TEST_BOARD`, the current-distribution test uses
 `CIRCUITSCOPE_CURRENT_TEST_BOARD`, and the FastHenry loop test uses
-`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 155 count.
+`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 157 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -313,6 +315,19 @@ The automated analysis checks are:
   multi-aggressor analysis, dispersion and field-solver validation are not
   included.
 
+### First-order signal loss
+
+- At 1 GHz with σ = 58 MS/m and tanδ = 0.02, the computed skin depth is
+  2.0898 µm and surface resistance 0.008250 Ω/sq.
+- For the microstrip geometry W = 0.392 mm / h = 0.2 mm / εr = 4.3 the
+  conductor and dielectric attenuation are 0.002733 / 0.002976 dB/mm; for the
+  stripline geometry W = 0.2 mm / b = 0.4175 mm / εr = 4.3 they are
+  0.006203 / 0.003775 dB/mm. Zero loss tangent and missing copper thickness
+  are tested, as is invalid-frequency rejection.
+- These are checks of explicitly approximate surface-current/standard
+  dielectric expressions, not a lossy transient, eye, roughness,
+  finite-thickness or field-solver validation.
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -397,6 +412,9 @@ Checked states:
 - 2-layer coupled-pair fixture in Signal Integrity: VCC victim and AGGR
   aggressor (selected via `--coupling-aggressor`), coupling section,
   0.200 mm nearest parallel edge spacing and the modal read-outs.
+- The SI line-loss inputs/readouts sit below the initial 900px viewport in the
+  captured signal workspace; the formula tests and report loss section
+  validate that path.
 - 4-switch schematic inventory, netlist-backed topology evidence and power
   condition loading; SGP40 Power Analysis component/provenance detail, loss
   editor, waveform signal mapping, post-V×I loss table and the resulting
@@ -510,6 +528,9 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
 - the SI aggressor/victim combo and Analyze coupling button; the startup
   `--coupling-aggressor` path and engine/state tests exercised the underlying
   extraction, not pointer selection;
+- the SI frequency/conductivity/loss-tangent inputs; the loss formula tests,
+  report rendering and startup report path exercised the same values, not
+  pointer typing;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift/secondary/middle pan and 3D click-selection through
   the UI (the camera/picking maths has unit tests);
@@ -559,6 +580,8 @@ some show external user projects. Do not publish those without permission.
 - Stripline accuracy against an independent field solver, coplanar/lossy/
   dispersive signal integrity, NEXT/FEXT crosstalk, stripline and
   multi-aggressor coupling, eye diagrams and multi-port S-parameters.
+- Surface-roughness, finite-thickness/edge-current and dispersion corrections
+  to the line-loss estimate, and any lossy-transient or eye validation.
 - Full 3D/transient thermal, junction/package/case temperatures, current
   density, parasitic extraction and electromagnetic analysis.
 - KiTherm Elmer-solver selection, radiation/airflow/buoyancy/transient

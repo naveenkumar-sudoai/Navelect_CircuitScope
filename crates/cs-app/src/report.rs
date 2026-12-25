@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use circuitscope_analysis::{
     BoardRevision, RevisionComponent, RevisionDiff, RevisionNet, estimate_loss,
-    estimate_operating_point, summarize_board,
+    estimate_operating_point, signal_loss, summarize_board,
 };
 use circuitscope_core::Board;
 
@@ -882,6 +882,31 @@ fn signal_integrity_section(out: &mut String, analysis: &AnalysisState) {
             for warning in &line.warnings {
                 let _ = writeln!(out, "- Warning: {warning}");
             }
+            match signal_loss(line, si.loss) {
+                Ok(loss) => {
+                    let _ = writeln!(
+                        out,
+                        "- Loss estimate at {:.2} MHz, {:.1} MS/m, tanδ {:.4}: skin depth {:.3} µm, surface resistance {:.5} Ω/sq, conductor R' {:.3} Ω/m; conductor {:.5} dB/mm, dielectric {:.5} dB/mm, total {:.5} dB/mm ({:.4} dB over {:.2} mm)",
+                        loss.settings.frequency_hz / 1.0e6,
+                        loss.settings.copper_conductivity_s_m / 1.0e6,
+                        loss.settings.dielectric_loss_tangent,
+                        loss.skin_depth_um,
+                        loss.surface_resistance_ohm_sq,
+                        loss.conductor_resistance_ohm_per_m,
+                        loss.conductor_attenuation_db_per_mm,
+                        loss.dielectric_attenuation_db_per_mm,
+                        loss.total_attenuation_db_per_mm,
+                        loss.total_attenuation_db,
+                        line.length_mm
+                    );
+                    for warning in &loss.warnings {
+                        let _ = writeln!(out, "- Loss warning: {warning}");
+                    }
+                }
+                Err(error) => {
+                    let _ = writeln!(out, "- Loss estimate unavailable: {error}");
+                }
+            }
         }
         None => {
             let _ = writeln!(out, "- Line extraction: not run");
@@ -970,7 +995,7 @@ fn limitations_section(out: &mut String, board: &Board, analysis: &AnalysisState
         "KiTherm results are an external 3D board/package model with its own material/mesh assumptions; they are not a datasheet junction-temperature guarantee.",
         "The DC current distribution is a steady-state sheet-current model; it omits skin/proximity effects, inductance, transients, component pins/solder, contact resistance, drill-hole removal and thermal feedback.",
         "FastHenry is a user-entered U-loop model rather than an actual board copper extraction; the loop and RLC results are not a full switching-device or EM simulation.",
-        "Signal integrity is a first-order microstrip or centered-stripline model plus an ideal lossless transmission-line step response and a symmetric coupled-microstrip modal estimate; dielectric/conductor losses, NEXT/FEXT crosstalk, stripline coupling and full-wave effects are not included.",
+        "Signal integrity uses first-order microstrip/centered-stripline geometry, an ideal lossless step response, a user-set first-order attenuation estimate and a symmetric coupled-microstrip modal estimate; surface roughness, dispersion, radiation, NEXT/FEXT crosstalk, stripline coupling, full lossy transient and full-wave effects are not included.",
         "Component losses are first-order models requiring user/imported data; operating profiles and analyses are session-only.",
         "Datasheet text is local PDF reference extraction via optional pdftotext; OCR, provider lookup and automatic rating extraction are not implemented.",
         "The report compares a structural summary, not a segment-by-segment geometry diff; the FNV-1a fingerprint is not cryptographic.",
@@ -1037,7 +1062,7 @@ fn md_cell(value: &str) -> String {
 mod tests {
     use std::path::Path;
 
-    use circuitscope_core::LoadedProject;
+    use circuitscope_core::{ItemRef, LoadedProject};
 
     use super::*;
 
@@ -1153,5 +1178,20 @@ mod tests {
         assert!(report.contains("Coupled microstrip modal estimate"));
         assert!(report.contains("Z0e"));
         assert!(report.contains("not a NEXT/FEXT voltage"));
+    }
+
+    #[test]
+    fn includes_a_first_order_loss_estimate_for_an_extracted_line() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/board_coupled_pair.kicad_pcb");
+        let project = circuitscope_kicad::import_project(path).unwrap();
+        let mut document = crate::document::Document::new(project);
+        document.select(Some(ItemRef::Net("VCC".to_owned())));
+        document.run_signal_analysis();
+        assert!(document.analysis.si.line.is_some());
+        let report = render_markdown(&document.project.board, &document.analysis);
+        assert!(report.contains("Loss estimate at 100.00 MHz"));
+        assert!(report.contains("Skin depth") || report.contains("skin depth"));
+        assert!(report.contains("dB/mm"));
     }
 }

@@ -59,6 +59,9 @@ Implemented and verified in 0.1.0:
   - symmetric coupled-microstrip even/odd modal estimate for one
     aggressor/victim pair on an outer microstrip layer (nearest parallel edge
     spacing, coupling coefficient, modal εeff/delays); not a NEXT/FEXT voltage.
+  - first-order conductor/dielectric attenuation at a user-set
+    frequency/conductivity/loss tangent (skin depth, surface resistance,
+    dB/mm and over-length), clearly an estimate.
 - Power project understanding and loss slice:
   - component inventory merging board footprints, schematic symbols and BOM
     rows with field-level provenance, conflicts, missing fields and
@@ -297,7 +300,8 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 - **earcutr** for polygon/board-with-holes triangulation (ISC).
 - **First-party analysis** in `cs-analysis`: steady-state 2D board-plane
   thermal finite volumes, per-layer DC sheet-current distribution, zero-
-  thickness microstrip or centered-stripline plus an ideal lossless transmission line, component
+  thickness microstrip or centered-stripline plus an ideal lossless transmission line and a
+  user-set first-order attenuation estimate, component
   reconciliation/provenance, topology/operating point, operating profiles,
   first-order loss models, lumped RLC ringing, revision summaries and LTspice CSV normalization. Netlist connectivity
   optionally invokes KiCad's `kicad-cli`;
@@ -369,7 +373,7 @@ hardware performance has not been benchmarked.
 Verification tooling (`rustfmt` 1.12.0 and Clippy 0.1.101) is installed in an
 isolated rustup toolchain because it was not present in the system Rust
 installation. `cargo fmt --check`, Clippy with `-D warnings`, and the
-155-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
+157-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
 at `~/.local/bin/fasthenry`; Poppler `pdftotext` 26.01.0 is installed for
 local datasheet text. `ollama` is installed but has no local model/server, so
 no actual AI model response was validated. FasterCap, openEMS and Elmer are
@@ -400,9 +404,15 @@ verification.
   separate 3D source/package case with its own mesh/materials/solver; its
   temperatures are not a datasheet junction-temperature guarantee.
 - Signal integrity is limited to first-order zero-thickness microstrip and
-  centered-stripline approximations plus an ideal lossless line. Partial
-  reference-plane coverage is allowed with a warning (blocked below 50 %);
-  asymmetric stripline spacing/permittivity is approximated and warned about.
+  centered-stripline approximations, an ideal lossless line, a single
+  symmetric coupled-microstrip modal estimate and a user-set first-order
+  attenuation estimate. Partial reference-plane coverage is allowed with a
+  warning (blocked below 50 %); asymmetric stripline spacing/permittivity is
+  approximated and warned about.
+- The line-loss estimate uses user-supplied conductivity/loss tangent and
+  approximate surface-current geometry; roughness, finite thickness,
+  dispersion, radiation, lossy transients, NEXT/FEXT and field-solver
+  validation are absent.
 - The SI source/load/rise-time defaults are illustrative inputs, not extracted
   device or circuit models.
 - The DC current model is steady-state sheet conduction on selected-net copper.
@@ -469,7 +479,8 @@ verification.
    now-integrated KiTherm adapter with cancellation, retained workspaces,
    Elmer/sweep selection and validation cases; then board-copper FastHenry
    extraction, NEXT/FEXT and stripline/multi-aggressor coupling, loss-aware
-   signal integrity and AC/skin-effect current.
+   transient signal integrity (first-order attenuation is integrated) and
+   AC/skin-effect current.
 4. After that, FasterCap/openEMS adapters, provider-specific AI setup and
    datasheet-grounded prompts, additional report formats
    (HTML/PDF/CSV/JSON), cross-session revision persistence and polish of the

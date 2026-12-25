@@ -185,6 +185,9 @@ Implemented:
   aggressor/victim pair on an outer layer, using the nearest nearly-parallel
   edge spacing; Z0e/Z0o, coupling coefficient and modal εeff/delays with a
   coupled-pair fixture and published-example validation;
+- user-configured first-order line loss (skin depth, surface resistance,
+  conductor/dielectric/total dB/mm and over-length) with a formula test and
+  report rendering;
 - zero-thickness microstrip `Z0`, effective permittivity, delay and explicit
   unsupported-geometry errors;
 - ideal lossless transmission-line step response with source/load impedance,
@@ -198,9 +201,9 @@ Still to do:
 
 - mixed/asymmetric stackup handling beyond the current centered-stripline
   approximation;
-- coplanar/stripline/multi-aggressor coupling, conductor thickness, solder
-  mask, dispersion, conductor/dielectric loss, branch/stub topology and
-  frequency-domain S-parameters;
+- coplanar/stripline/multi-aggressor coupling, surface roughness,
+  finite-thickness/edge-current loss correction, conductor thickness, solder
+  mask, dispersion, branch/stub topology and frequency-domain S-parameters;
 - NEXT/FEXT crosstalk voltages, eye diagrams and any full-wave/EM cross-check;
 - device/circuit-derived source/load/rise-time inputs instead of illustrative
   defaults.
@@ -344,8 +347,9 @@ remain fully functional without it.
    KiTherm adapter with a generic external-adapter contract, cancellation,
    retained workspaces and Elmer/sweep options.
 6. Extend the analysis slice: temperature-dependent loss models, vertical/
-   package thermal paths and transient cases; loss-aware/coupled signal
-   integrity; AC/skin-effect current distribution; board-
+   package thermal paths and transient cases; loss-aware/lossy-transient
+   signal integrity (first-order attenuation is integrated);
+   AC/skin-effect current distribution; board-
    copper FastHenry extraction, NEXT/FEXT and stripline/multi-aggressor
    coupling, and FasterCap/openEMS through validated adapters.
 7. Extend the now-integrated optional AI assistant with provider-specific setup

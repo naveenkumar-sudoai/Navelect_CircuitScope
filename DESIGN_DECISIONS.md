@@ -605,6 +605,35 @@ without claiming crosstalk compliance. NEXT/FEXT voltages, stripline/coplanar
 and multi-aggressor coupling, dispersion, vias, nonuniform spacing and
 field-solver validation remain future work.
 
+## ADR-0026 — First-order line attenuation at user-set material values
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** The SI workspace now has microstrip/stripline geometry, an
+ideal lossless step response and modal coupling, but no indication of how
+lossy a route may be. A full lossy transient or field-solver extraction is a
+larger feature, and stackup loss tangent is not reliably present in every
+import. Users can still make a useful first-order loss estimate from an
+explicit frequency, conductivity and dielectric loss tangent if the model
+limits are visible.
+
+**Decision:** Add `signal_loss` for microstrip/stripline lines. Use skin-depth
+surface resistance and `alpha_c = R'/(2Z0)` with an explicit perimeter
+approximation (`R' = Rs(1/W + 1/(W+2h))` microstrip, `1.5 Rs/W` stripline),
+plus the standard microstrip filling-factor or homogeneous stripline
+dielectric attenuation expression. Require user-set frequency, conductivity
+and tanδ (defaults shown as assumptions), warn when copper thickness is
+missing or below two skin depths, and report dB/mm and over-length values in
+the SI panel and Markdown report. Do not claim a lossy transient, eye,
+roughness, dispersion, radiation or field-solver result.
+
+**Consequences:** Users can screen line loss versus frequency with visible
+material assumptions. Surface roughness, finite-thickness/edge-current
+corrections, dispersion, solder mask, vias/connectors, automatic stackup
+loss-tangent/conductivity extraction and field-solver validation remain
+future work.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose

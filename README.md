@@ -83,6 +83,11 @@ decoration.
   coupled-microstrip even/odd impedances, modal effective εr/delays and the
   coupling coefficient are reported. It is a modal estimate, not a NEXT/FEXT
   voltage, eye diagram, stripline-coupling or field-solver result.
+- **First-order line attenuation** — user-set frequency, copper conductivity
+  and dielectric loss tangent drive skin-depth/surface-resistance conductor
+  attenuation and standard microstrip/stripline dielectric attenuation, with
+  dB/mm and over-length results. It is an order-of-magnitude estimate, not a
+  lossy transient, eye, roughness or field-solver model.
 - **Power project understanding (first slice)** — schematic symbol/property
   import, BOM import for CSV/TSV/XLSX/XLSM/XLS/ODS, reconciliation with board
   footprints and a component inventory with MPN/manufacturer/datasheet/value
@@ -195,9 +200,11 @@ decoration.
   and coverage interruptions are approximated and warned about. A symmetric
   coupled-microstrip modal estimate is available for one aggressor/victim pair
   on an outer layer (nearest parallel spacing, equal-width/zero-thickness
-  assumptions). NEXT/FEXT crosstalk, stripline coupling, coplanar coupling,
-  conductor/dielectric loss, dispersion, solder mask, branching/stub topology,
-  eye diagrams and full-wave EM extraction are not yet implemented.
+  assumptions). A first-order attenuation estimate is available at a
+  user-set frequency/conductivity/tanδ. NEXT/FEXT crosstalk, stripline/coplanar
+  coupling, surface roughness, finite-thickness correction, dispersion,
+  solder mask, branching/stub topology, eye diagrams and full-wave EM
+  extraction are not yet implemented.
 - **Power-loss scope** — component losses are first-order estimates. MOSFET
   switching loss requires Eon/Eoff and an operating-profile switching
   frequency; gate-drive loss requires gate charge/voltage. Temperature
@@ -475,6 +482,13 @@ Z0o = 37.09 Ω, εeff,e = 7.284 and εeff,o = 5.820. The coupled-pair fixture
 coefficient k = 0.5069. This is a modal estimate only — not NEXT/FEXT voltage,
 eye or field-solver validation.
 
+The first-order loss model was checked at 1 GHz for copper (σ = 58 MS/m,
+tanδ = 0.02): skin depth 2.09 µm, surface resistance 8.25 mΩ/sq, microstrip
+conductor attenuation 0.00273 dB/mm and dielectric attenuation 0.00298 dB/mm;
+the stripline comparison gives 0.00620 and 0.00377 dB/mm. These are
+order-of-magnitude formulas, not a lossy transient/eye or field-solver
+validation.
+
 The FastHenry loop adapter was validated on a 10 × 5 mm U-loop with 0.2 mm ×
 0.035 mm copper at 1 MHz (2 width × 1 thickness filaments): it returned
 0.061577 Ω and 20.753 nH, with the resistance matching the 25 mm conductor's
@@ -537,9 +551,9 @@ CIRCUITSCOPE_FASTHENRY_TEST=1 \
   cargo test -p circuitscope-engines fasthenry::tests::optional_external_fasthenry_loop -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **155 tests**, all passing. The suite now covers
+At the 0.1.0 snapshot this is **157 tests**, all passing. The suite now covers
 analytical thermal balance, microstrip/stripline/reflection and
-coupled-microstrip modal cases, schematic and
+coupled-microstrip modal and first-order line-loss cases, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform
