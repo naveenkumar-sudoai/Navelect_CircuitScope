@@ -3,7 +3,7 @@
 > Research snapshot: **2026-12-24**, updated **2026-12-25** for the implemented
 > power-understanding/loss slice and optional KiTherm 3D thermal adapter.
 > `cs-analysis` contains a first-party steady-state board-plane thermal solver,
-> a per-layer DC sheet-current solver, a first-order microstrip/
+> a per-layer DC sheet-current solver, a first-order microstrip/stripline
 > lossless-line signal-integrity model, a lumped RLC switching-ringing model,
 > component reconciliation/provenance and first-order component loss models with
 > LTspice CSV import. `cs-engines` invokes an installed KiTherm/Gmsh/solver
@@ -351,11 +351,12 @@ U-loop extraction use installed external stacks:
   runs a user-entered U-loop deck and parses R/X/L; the first-party RLC step
   model turns L/R plus user capacitance into damping/ringing/overshoot metrics.
   Board-copper FastHenry mapping, coupling, FasterCap and openEMS are absent.
-- **Signal integrity:** selected-net outer-layer microstrip extraction from the
-  stackup (zero-thickness conductor, nearest inward reference plane, coverage
-  checks) and an ideal lossless transmission-line step response with
-  source/load reflections and a finite-rise edge. Inner-layer stripline,
-  coplanar coupling, conductor thickness/surface finish, dispersion,
+- **Signal integrity:** selected-net outer-layer microstrip or inner-layer
+  centered-stripline extraction from the stackup (microstrip is zero-thickness;
+  stripline uses total reference separation and thickness-weighted εr;
+  reference coverage checks) and an ideal lossless transmission-line step
+  response with source/load reflections and a finite-rise edge. Coplanar
+  coupling, conductor thickness/surface finish in microstrip, dispersion,
   conductor/dielectric loss, branch/stub topology, crosstalk, eye diagrams and
   full-wave extraction are not implemented.
 - **Power project understanding and losses:** schematic symbols/properties, BOM
@@ -382,6 +383,11 @@ design approximations, checked against the published worked example in
 (FR-4, εr = 4.3, h = 0.2 mm, W = 0.392 mm → 50.0 Ω, εeff = 3.27). These are a
 first-order estimate, not a full-wave extraction. See
 [docs/VALIDATION.md](docs/VALIDATION.md) for the exact test cases.
+
+The stripline path uses the common IPC/NI centered-stripline expression with
+total reference separation and signal copper thickness, and is checked against
+the 4-layer fixture's In1 line; asymmetric spacing is warned about rather than
+field-solved.
 
 The remaining capabilities described above (external solvers, AC/field-level
 current-density, parasitics and EM) are still design targets.

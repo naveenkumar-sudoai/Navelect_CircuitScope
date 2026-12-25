@@ -11,7 +11,7 @@ The repository contains a working native Rust application that imports real
 KiCad boards, schematics and BOM tables, validates structural data, and lets a
 user inspect the actual board interactively in 2D and 3D. The current analysis
 slice adds an own steady-state board-plane thermal solver, a first-order
-microstrip signal-integrity model, automatic component inventory with
+microstrip/stripline signal-integrity model, automatic component inventory with
 provenance, operating profiles, first-order component loss models, LTspice
 waveform import and a loss-to-thermal workflow. KiCad schematic connectivity is
 now extracted through `kicad-cli`, component pin/net data is attached to the
@@ -140,11 +140,14 @@ The Phase 1 foundation is usable. It is not a completed product.
   - 2D and 3D temperature overlays, hotspot marker, temperature read-out,
     source list, result details, warnings and assumptions.
 - Signal integrity:
-  - selected-net extraction on an outer copper layer;
-  - quasi-static zero-thickness microstrip `Z0`, effective permittivity and
-    delay from stackup dielectric thickness/permittivity;
-  - nearest inward copper reference-plane coverage check;
-  - explicit blocking of unsupported inner-layer stripline;
+  - selected-net extraction on an outer microstrip layer or inner stripline
+    layer;
+  - quasi-static zero-thickness microstrip `Z0`, or a centered-stripline
+    approximation using total reference separation and thickness-weighted εr;
+  - nearest inward copper reference-plane coverage check for microstrip; both
+    nearest copper layers above and below with coverage checks for stripline;
+  - explicit warnings for asymmetric stripline spacing, partial reference
+    coverage and ignored/zero conductor thickness where applicable;
   - ideal lossless transmission-line step response with source/load impedance,
     reflection coefficients and finite-rise-time edges;
   - animated/scrubbable waveform, instantaneous line-voltage strip and
@@ -152,7 +155,7 @@ The Phase 1 foundation is usable. It is not a completed product.
   - explicit flags for partial reference-plane coverage, multiple trace widths
     and ignored conductor thickness.
 - Analysis UI:
-  - Analyze tab with Power/Thermal/Signal-integrity modes;
+  - Analyze tab with six named analysis workspaces;
   - selected-part heat source entry, source filtering and conditions;
   - selected-net/layer choice, termination inputs, result metrics, warnings,
     assumptions and interactive waveform playback;
@@ -469,7 +472,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 143 tests
+cargo test --workspace --locked      # 147 tests
 ```
 
 Current count after the last additions:
@@ -478,7 +481,7 @@ Current count after the last additions:
 - `cs-kicad` unit tests: 14 (including schematic/BOM/CSV/XLSX and netlist
   export/parser/root resolution); deterministic
   integration tests: 6.
-- `cs-analysis`: 51 tests (4 thermal, 10 signal-integrity/geometry, 3 component
+- `cs-analysis`: 55 tests (4 thermal, 14 signal-integrity/geometry, 3 component
   inventory, 3 power-stage recognition, 6 operating-point, 6 operating/loss,
   6 LTspice-waveform, 6 current-distribution, 3 RLC switching-ringing and 4
   revision summary/diff).
@@ -490,7 +493,7 @@ Current count after the last additions:
   opt-in background FastHenry run, report render/write, Revision Lab baseline
   import and diff, datasheet extraction state and optional-AI review state).
 - Binary/CLI tests: 11.
-- **Total: 143**. Optional external-board, external-power-board,
+- **Total: 147**. Optional external-board, external-power-board,
   external-KiTherm, external-current-board and FastHenry loop tests are
   included; they return early unless the matching environment variable is set.
 
@@ -513,8 +516,10 @@ Tests cover:
 - thermal conduction/analytic balance, convective heat conservation and
   readiness blockers;
 - thermal overlay/mode gating and CLI thermal options;
-- microstrip reference example, reflection-waveform analytic cases, short-line
-  rejection, stackup extraction and partial reference-plane warning;
+- microstrip and centered-stripline reference examples, stripline extraction
+  from a real 4-layer fixture, asymmetric-stripline warning,
+  reflection-waveform analytic cases, short-line rejection, stackup extraction
+  and partial reference-plane warning;
 - selected-net resolution and app-level signal-analysis wiring;
 - component inventory merging/provenance/conflicts, classification confidence,
   duplicate board references, pin/net attachment and topology-hint fallback;
@@ -584,8 +589,13 @@ Real-board checks run through the application at this snapshot:
   84.1 % of the route, so the result is explicitly flagged as a first-order
   estimate. With the default 3.3 V drive, 50 Ω source, 1 MΩ load and 0.5 ns
   rise time, the ideal lossless step response gives Γsource = −0.372,
-  Γload = 1.000, 4.53 V peak and 3.30 V steady state. Inner-layer stripline,
-  coupling, loss and eye/crosstalk analysis are not included.
+  Γload = 1.000, 4.53 V peak and 3.30 V steady state. Coupling, loss and
+  eye/crosstalk analysis are not included.
+- **Signal integrity, 4-layer fixture In1 stripline:** a 10 mm, 0.2 mm-wide
+  In1 track between F.Cu and In2 planes (0.2 mm dielectric above/below,
+  0.0175 mm signal copper, εr = 4.3) extracts as `Stripline`, `Z0 = 43.325 Ω`,
+  εeff = 4.300, delay 0.0069 ns/mm, with 100% reference coverage. Asymmetric
+  spacing is unit-tested and warned about.
 - **Power project understanding, 4-switch buck-boost schematic plus the
   provided XLSX BOM:** the four populated `.kicad_sch` files yield 168
   schematic components. With the BOM placed alongside the project for the
@@ -656,8 +666,9 @@ Additional verification in the handoff environment:
 - A release build (`scripts/install-local.sh`) containing connectivity/
   topology/operating-point, the optional KiTherm adapter, the DC
   current-distribution/Power Integrity slices and the FastHenry/RLC
-  Switching & EM workspace plus Revision Lab/report export completed and was
-  installed to `~/.local`. `cargo test --workspace --locked` passed all 143
+  Switching & EM workspace, Revision Lab/report export, local datasheet
+  reader, optional AI assistant and stripline SI completed and was installed
+  to `~/.local`. `cargo test --workspace --locked` passed all 147
   tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
@@ -678,6 +689,8 @@ Additional verification in the handoff environment:
   `--datasheet`, extracted the real SGP40 PDF for U1 and recorded its
   path/tool/counts in a report. The installed Revision Lab screenshot shows
   the optional AI assistant section off by default; no AI command was run.
+  The installed SI workspace also rendered the 4-layer stripline fixture
+  (`STRIPLINE`, In1.Cu, 43.325 Ω, 100% reference coverage).
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -710,6 +723,8 @@ captured for:
 - SGP40 analysis: 2D and 3D thermal heatmaps, Analyze mode switching,
   signal-integrity extraction with a partial reference-plane warning, and the
   waveform after starting playback;
+- 4-layer stripline fixture in the Signal Integrity workspace: STRIPLINE badge,
+  In1.Cu selection, Z0 43.3 Ω, 100% reference coverage and εr 4.300;
 - Power analysis: four-switch schematic inventory, SGP40 component/provenance
   detail, loss editor, LTspice waveform mapping, V×I assignment and the
   resulting Thermal solve;
@@ -773,8 +788,8 @@ compositing were exercised; performance on real GPUs is not benchmarked.
   openEMS integration and aggressor/victim coupling. The FastHenry user U-loop
   adapter, RLC ringing model and Switching & EM panel are integrated
   separately; Elmer is absent/optional for KiTherm.
-- Inner-layer stripline, coplanar coupling, conductor-thickness/dispersion/
-  loss-aware signal integrity, crosstalk and eye diagrams.
+- Coplanar coupling, conductor/dielectric loss, dispersion, crosstalk, eye
+  diagrams and loss-aware/biased SI; inner-layer stripline is now integrated.
 - Result caches and persistence of profiles/loss entries/analysis runs;
   HTML/PDF/CSV/JSON report formats beyond the Markdown engineering report.
 - STEP/VRML/glTF loading.
@@ -805,12 +820,15 @@ compositing were exercised; performance on real GPUs is not benchmarked.
 10. The thermal solver is a board-plane model. It reports no junction, package
     or case temperature; temperatures can look high without package/radiation
     paths, and must not be read as safe operating temperatures.
-11. Signal integrity uses a zero-thickness microstrip formula and an ideal
-    lossless line. Partial reference coverage is allowed with a visible
-    warning, so those results are explicitly first-order estimates.
-12. Inner-layer nets cannot currently be analyzed; stripline extraction is
-    blocked rather than silently approximated. Nets routed only on inner
-    layers have no signal-integrity result in this slice.
+11. Signal integrity uses a zero-thickness microstrip formula or a
+    centered-stripline approximation with total reference separation and a
+    thickness-weighted average εr, plus an ideal lossless line. Partial
+    reference coverage is allowed with a visible warning, so those results
+    are explicitly first-order estimates.
+12. Stripline extraction assumes a centered strip in a homogeneous dielectric.
+    Asymmetric spacing/permittivity is warned about and approximated, not
+    field-solved; coplanar coupling, conductor/dielectric loss and dispersion
+    remain absent.
 13. The default source/load/rise-time values in the SI panel are illustrative
     inputs; they are not derived from a device model or circuit simulation.
 14. Connectivity-backed topology recognition handles complementary MOSFET/IGBT
@@ -889,9 +907,9 @@ compositing were exercised; performance on real GPUs is not benchmarked.
    KiTherm workspaces, then extend to Elmer/sweeps and other external engines.
 6. Extend the analysis slice: temperature-dependent losses, package/via thermal
    paths, transient cases, AC/skin-effect and multi-terminal current
-   distribution, inner-layer stripline, loss-aware signal integrity, then
-   board-copper FastHenry extraction, aggressor/victim coupling, FasterCap and
-   openEMS adapters.
+   distribution, loss-aware/coupled signal integrity, then board-copper
+   FastHenry extraction, aggressor/victim coupling, FasterCap and openEMS
+   adapters.
 7. Extend the now-integrated optional AI assistant with datasheet-grounded
    prompts, user-confirmed missing-parameter suggestions and provider setup
    only under the no-numerical-authority rule. Continue online datasheet

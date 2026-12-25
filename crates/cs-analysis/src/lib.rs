@@ -43,8 +43,9 @@ pub use revision::{
     RevisionNet, RevisionNetChange, RevisionStackupLayer, compare_revisions, summarize_board,
 };
 pub use signal::{
-    LineKind, MicrostripParameters, SignalError, SignalLine, StepResponse, Termination,
-    extract_microstrip, microstrip_parameters, net_layer_lengths, simulate_step_response,
+    LineKind, MicrostripParameters, SignalError, SignalLine, StepResponse, StriplineParameters,
+    Termination, extract_microstrip, extract_signal_line, extract_stripline, microstrip_parameters,
+    net_layer_lengths, simulate_step_response, stripline_parameters,
 };
 pub use switching::{
     RlcError, RlcResponseKind, RlcStepResponse, RlcStepSettings, series_rlc_step_response,

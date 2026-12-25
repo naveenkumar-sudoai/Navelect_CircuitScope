@@ -864,9 +864,10 @@ fn signal_integrity_section(out: &mut String, analysis: &AnalysisState) {
         Some(line) => {
             let _ = writeln!(
                 out,
-                "- Line: net {} · layer {} · {:.2} mm long · width {:.3} mm · dielectric height {:.3} mm · εr {:.3} · reference coverage {:.1} %",
+                "- Line: net {} · layer {} · {} · {:.2} mm long · width {:.3} mm · reference spacing {:.3} mm · εr {:.3} · reference coverage {:.1} %",
                 line.net,
                 line.layer,
+                line.line_kind.label(),
                 line.length_mm,
                 line.width_mm,
                 line.dielectric_height_mm,
@@ -875,12 +876,8 @@ fn signal_integrity_section(out: &mut String, analysis: &AnalysisState) {
             );
             let _ = writeln!(
                 out,
-                "- Microstrip: Z0 {:.2} Ω · εeff {:.3} · delay {:.4} ns/mm · one-way {:.4} ns · kind {}",
-                line.z0_ohm,
-                line.eps_eff,
-                line.delay_ns_per_mm,
-                line.one_way_delay_ns,
-                line.line_kind.label()
+                "- Geometry: Z0 {:.2} Ω · εeff {:.3} · delay {:.4} ns/mm · one-way {:.4} ns",
+                line.z0_ohm, line.eps_eff, line.delay_ns_per_mm, line.one_way_delay_ns
             );
             for warning in &line.warnings {
                 let _ = writeln!(out, "- Warning: {warning}");
@@ -920,7 +917,7 @@ fn limitations_section(out: &mut String, board: &Board, analysis: &AnalysisState
         "KiTherm results are an external 3D board/package model with its own material/mesh assumptions; they are not a datasheet junction-temperature guarantee.",
         "The DC current distribution is a steady-state sheet-current model; it omits skin/proximity effects, inductance, transients, component pins/solder, contact resistance, drill-hole removal and thermal feedback.",
         "FastHenry is a user-entered U-loop model rather than an actual board copper extraction; the loop and RLC results are not a full switching-device or EM simulation.",
-        "Signal integrity is a zero-thickness microstrip plus ideal lossless transmission-line model; inner-layer stripline, losses, coupling and full-wave effects are not included.",
+        "Signal integrity is a first-order microstrip or centered-stripline model plus an ideal lossless transmission-line step response; dielectric/conductor losses, coupling and full-wave effects are not included.",
         "Component losses are first-order models requiring user/imported data; operating profiles and analyses are session-only.",
         "Datasheet text is local PDF reference extraction via optional pdftotext; OCR, provider lookup and automatic rating extraction are not implemented.",
         "The report compares a structural summary, not a segment-by-segment geometry diff; the FNV-1a fingerprint is not cryptographic.",

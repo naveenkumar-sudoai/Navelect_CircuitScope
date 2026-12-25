@@ -178,6 +178,9 @@ Implemented:
 
 - selected-net outer-layer microstrip extraction with stackup dielectric
   thickness/permittivity and nearest inward reference-plane coverage checks;
+- selected-net inner-layer centered-stripline extraction using nearest copper
+  references above/below, total reference separation, thickness-weighted εr,
+  asymmetric-spacing warnings and a real 4-layer fixture;
 - zero-thickness microstrip `Z0`, effective permittivity, delay and explicit
   unsupported-geometry errors;
 - ideal lossless transmission-line step response with source/load impedance,
@@ -189,8 +192,8 @@ Implemented:
 
 Still to do:
 
-- inner-layer stripline and mixed stackup handling beyond the current
-  nearest-plane microstrip model;
+- mixed/asymmetric stackup handling beyond the current centered-stripline
+  approximation;
 - coplanar coupling, conductor thickness, solder mask, dispersion, conductor/
   dielectric loss, branch/stub topology and frequency-domain S-parameters;
 - crosstalk, eye diagrams and any full-wave/EM cross-check;
@@ -334,8 +337,8 @@ remain fully functional without it.
    KiTherm adapter with a generic external-adapter contract, cancellation,
    retained workspaces and Elmer/sweep options.
 6. Extend the analysis slice: temperature-dependent loss models, vertical/
-   package thermal paths and transient cases; inner-layer stripline and
-   loss-aware signal integrity; AC/skin-effect current distribution; board-
+   package thermal paths and transient cases; loss-aware/coupled signal
+   integrity; AC/skin-effect current distribution; board-
    copper FastHenry extraction, aggressor/victim coupling and FasterCap/openEMS
    through validated adapters.
 7. Extend the now-integrated optional AI assistant with provider-specific setup

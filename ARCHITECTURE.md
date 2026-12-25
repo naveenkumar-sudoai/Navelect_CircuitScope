@@ -2,7 +2,8 @@
 
 > Status: implemented foundation plus the first first-order analysis and
 > power-understanding slices (0.1.0). `cs-analysis` contains the board-plane
-> thermal solver, per-layer DC current distribution, first-order microstrip
+> thermal solver, per-layer DC current distribution, first-order
+> microstrip/stripline
 > signal integrity, component
 > reconciliation/classification, KiCad-netlist topology recognition,
 > ideal-CCM operating-point estimation, loss models and LTspice waveform
@@ -41,7 +42,7 @@ tested without starting a window.
   └──────────────────────────────┬────────────────────────────────┘
                                  │
                                  ├──────────────► cs-analysis
-                                 │               thermal + microstrip SI + DC current
+                                 │               thermal + microstrip/stripline SI + DC current
                                  │               + connectivity/topology/loss/RLC/revision engines
                                  │               (no UI, first-party models)
                                  │
@@ -205,10 +206,11 @@ The current slice contains:
   fingerprints (not cryptographic), and baseline/current diffs for components,
   nets, stackup, metadata and counts. It is a summary-level, not a full
   geometry or electrical diff.
-- `signal` — selected-net outer-layer microstrip extraction from stackup
-  dielectric thickness/permittivity, nearest inward reference-plane coverage
-  checks and the classic zero-thickness microstrip equations. A lossless
-  ideal transmission line is then simulated in the time domain for a
+- `signal` — selected-net outer-layer microstrip or inner-layer centered
+  stripline extraction from the stackup dielectric thickness/permittivity,
+  reference-layer coverage checks, the classic zero-thickness microstrip
+  equations or the IPC/NI centered-stripline approximation. A lossless ideal
+  transmission line is then simulated in the time domain for a
   finite-rise step, source/load reflection coefficients and sampled
   source/load waveforms. Exposes `SignalLine`, `Termination`, `StepResponse`
   and `SignalError`.
@@ -233,9 +235,9 @@ The current slice contains:
 
 The crate returns structured results and explanations; `cs-app` owns the
 analysis workspace state, overlays, waveform playback and loss editor.
-Unsupported models (inner-layer stripline, junction/case thermal paths,
-CFD/radiation, lossy or coupled lines, schematic net extraction, datasheet
-content extraction) are rejected or documented rather than silently
+Unsupported models (junction/case thermal paths, CFD/radiation, lossy or
+coupled lines, schematic net extraction, provider datasheet content
+extraction) are rejected or documented rather than silently
 approximated.
 
 ### `crates/cs-engines`
@@ -282,7 +284,7 @@ Application modules:
 | `datasheet_ui.rs` | Component-scoped local PDF datasheet reader: background/blocking pdftotext extraction, searchable reference text and explicit extraction/tool provenance |
 | `assistant_ui.rs` | Off-by-default optional AI command controls, report-context review dispatch, timeout/error display and advisory output labeling |
 | `report.rs` | Markdown engineering report renderer and explicit-path export for the current session |
-| `signal_ui.rs` | Selected-net signal state, microstrip extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
+| `signal_ui.rs` | Selected-net signal state, microstrip/stripline extraction dispatch, result panel, waveform playback/plots and impedance-input formatting |
 | `power_ui.rs` | Power project-summary/netlist counts, connectivity-backed topology evidence, component/provenance/pin-net inspection, operating profiles/operating-point estimate, loss editor/table, LTspice import/assignment, loss-to-thermal dispatch |
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
 | `shapes.rs` | Backwards-compatible re-export of `cs-core::pad_geometry` for 2D/3D pads |
@@ -586,7 +588,7 @@ Adapters must not claim a result is valid beyond its model. See
 7. **No CI yet.** Add formatting, tests, and Linux packaging checks before
    expanding the feature surface.
 8. **First-order analysis models can be over-read.** The board-plane thermal,
-   lossless-microstrip and ideal-CCM operating-point results are intentionally
+   lossless microstrip/stripline and ideal-CCM operating-point results are intentionally
    narrow; keep their labels, assumptions and limits attached to every view
    and validate before extending them.
 9. **Connectivity/topology recognition has a real external dependency and

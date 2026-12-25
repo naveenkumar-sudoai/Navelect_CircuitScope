@@ -547,6 +547,35 @@ permissions and any network access it performs. Actual model quality,
 prompt-injection resistance and provider-specific setup are not validated by
 this change.
 
+## ADR-0024 — Inner-layer stripline uses a centered-strip approximation
+
+**Status:** Accepted<br>
+**Date:** 2026-12-25
+
+**Context:** Inner-layer signal nets were explicitly rejected by the SI
+feature even though the stackup and reference-plane data needed for a
+first-order estimate are already imported. A full asymmetric field solver is
+out of scope, but silently refusing all inner-layer nets is less useful than a
+clearly limited model. The same ideal lossless line and termination inputs
+should drive the step response.
+
+**Decision:** Add `extract_stripline` and a dispatcher for outer/inner copper
+layers. For an inner layer, use the nearest copper layers above and below as
+references, compute their dielectric properties, set `b = h_above + T +
+h_below`, use the thickness-weighted average εr, and apply the common IPC/NI
+centered-stripline expression. Warn when the two sides differ in spacing or
+permittivity, when copper thickness is missing, or when reference coverage is
+partial. Both reference planes must meet the same coverage threshold as the
+microstrip model. The ideal lossless step response and user termination inputs
+remain unchanged. A 4-layer KiCad fixture and unit tests exercise real import
+plus extraction.
+
+**Consequences:** Inner-layer nets now produce a first-order stripline result
+instead of an explicit block. The model assumes a centered strip and
+homogeneous dielectric; asymmetric stackups are approximated and warned about.
+Conductor/dielectric loss, dispersion, coupling, crosstalk and full-wave
+validation remain absent.
+
 ## Open decisions
 
 1. **Application licence** — currently `UNLICENSED` in Cargo metadata. Choose

@@ -70,11 +70,11 @@ decoration.
   convection. Results include source temperatures, power balance, energy
   error, tool/solver provenance, warnings and assumptions; the temporary mesh
   is discarded. Elmer is not selected by this adapter.
-- **Signal integrity (first slice)** — selected-net outer-layer microstrip
-  extraction from the board stackup with reference-plane coverage checks
-  (`Z0`, effective εr, delay), plus an ideal-lossless transmission-line step
-  response with source/load impedances, reflections and an animated/scrubbable
-  waveform.
+- **Signal integrity (first slice)** — selected-net microstrip (outer layer) or
+  centered-stripline (inner layer) extraction from the board stackup with
+  reference-plane coverage checks (`Z0`, effective εr, delay), plus an
+  ideal-lossless transmission-line step response with source/load impedances,
+  reflections and an animated/scrubbable waveform.
 - **Power project understanding (first slice)** — schematic symbol/property
   import, BOM import for CSV/TSV/XLSX/XLSM/XLS/ODS, reconciliation with board
   footprints and a component inventory with MPN/manufacturer/datasheet/value
@@ -180,11 +180,14 @@ decoration.
   transient heating. The optional KiTherm adapter is a separate 3D
   source/package model with its own mesh, materials, vias and solver; neither
   result is sign-off or a datasheet junction-temperature guarantee.
-- **Signal-integrity scope** — only zero-thickness outer-layer microstrip
-  extraction and an ideal lossless step response are implemented. Inner-layer
-  stripline, coplanar coupling, conductor thickness, solder mask, dispersion,
-  conductor/dielectric loss, branching/stub topology, crosstalk, eye diagrams
-  and full-wave EM extraction are not yet implemented.
+- **Signal-integrity scope** — first-order outer-layer microstrip (zero
+  conductor thickness) and inner-layer centered-stripline (using total
+  reference separation and a thickness-weighted average εr) extraction plus an
+  ideal lossless step response are implemented. Asymmetric stripline spacing
+  and coverage interruptions are approximated and warned about. Coplanar
+  coupling, conductor/dielectric loss, dispersion, solder mask, branching/stub
+  topology, crosstalk, eye diagrams and full-wave EM extraction are not yet
+  implemented.
 - **Power-loss scope** — component losses are first-order estimates. MOSFET
   switching loss requires Eon/Eoff and an operating-profile switching
   frequency; gate-drive loss requires gate charge/voltage. Temperature
@@ -316,7 +319,7 @@ circuitscope [PROJECT] [OPTIONS]
       --duty <0..1>          operating-point duty-cycle override
       --power-component <REF>
                              select an inventory part in Power Analysis
-      --analyze-signal       run the first-order microstrip signal analysis
+      --analyze-signal       run the first-order microstrip/stripline signal analysis
       --waveform <PATH>      load an LTspice CSV/TXT waveform into Power analysis
       --current-net <NET>    select a net for Power Integrity DC analysis
       --current-source <REF:PAD>
@@ -343,7 +346,7 @@ circuitscope board.kicad_pcb --select net:GND --view 2d
 circuitscope board.kicad_pcb --view 2d --panel analysis --select ref:U1 \
   --power U1=0.5 --solve-thermal
 
-# First-order microstrip step response on a selected net
+# First-order microstrip/stripline step response on a selected net
 circuitscope board.kicad_pcb --view 2d --panel analysis --select net:/VCC \
   --analysis signal --analyze-signal
 
@@ -441,6 +444,12 @@ current/grid, it reports 13,471 nodes, 4.374 mΩ, 437 µV drop, 44 µW loss
 3.86 A/mm² peak barrel/via density. The analytic straight-trace and
 through-via tests check the resistance, loss and current-density equations.
 
+Signal-integrity extraction was validated on the 2-layer fixture (F.Cu
+microstrip) and a new 4-layer fixture (In1 stripline between F.Cu and In2).
+For W = 0.2 mm, h = 0.2 mm, T = 0.0175 mm, b = 0.4175 mm and εr = 4.3 the
+centered-stripline approximation gives 43.325 Ω; asymmetric spacing is
+explicitly warned about. The step response remains an ideal lossless model.
+
 The FastHenry loop adapter was validated on a 10 × 5 mm U-loop with 0.2 mm ×
 0.035 mm copper at 1 MHz (2 width × 1 thickness filaments): it returned
 0.061577 Ω and 20.753 nH, with the resistance matching the 25 mm conductor's
@@ -503,8 +512,8 @@ CIRCUITSCOPE_FASTHENRY_TEST=1 \
   cargo test -p circuitscope-engines fasthenry::tests::optional_external_fasthenry_loop -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **143 tests**, all passing. The suite now covers
-analytical thermal balance, microstrip/reflection waveforms, schematic and
+At the 0.1.0 snapshot this is **147 tests**, all passing. The suite now covers
+analytical thermal balance, microstrip/stripline/reflection waveforms, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform

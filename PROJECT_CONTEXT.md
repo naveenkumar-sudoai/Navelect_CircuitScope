@@ -53,9 +53,9 @@ Implemented and verified in 0.1.0:
 - First analysis slice in the UI-independent `cs-analysis` crate:
   - steady-state 2D board-plane thermal solver with convection, stackup copper
     coverage, heat sources, readiness checks, warnings and 2D/3D heatmaps;
-  - first-order outer-layer microstrip signal-integrity extraction
-    (`Z0`/effective εr/delay) and an ideal lossless step/reflection waveform
-    with animated playback.
+  - first-order outer-layer microstrip or inner-layer centered-stripline
+    signal-integrity extraction (`Z0`/effective εr/delay) and an ideal
+    lossless step/reflection waveform with animated playback.
 - Power project understanding and loss slice:
   - component inventory merging board footprints, schematic symbols and BOM
     rows with field-level provenance, conflicts, missing fields and
@@ -149,8 +149,8 @@ Implemented and verified in 0.1.0:
   three-dimensional current-density rendering; the DC sheet-current engine,
   user-entered FastHenry U-loop/RLC tooling and one-layer 2D overlay are
   integrated.
-- Inner-layer stripline, loss-aware/multi-port signal integrity, crosstalk and
-  eye diagrams.
+- Loss-aware/coupled/multi-port signal integrity, crosstalk, eye diagrams and
+  field-solver stripline validation; inner-layer stripline is integrated.
 - HTML/PDF/CSV/JSON report formats, saved profiles/loss entries/analysis runs
   and result caching; the session Markdown report and Revision Lab are
   integrated.
@@ -210,7 +210,7 @@ KiCad files ──► cs-kicad (project resolver + board/schematic/BOM + optiona
                 ├── navigator + provenance-aware inspector
                 └── analysis state ──► cs-analysis
                                            ├── board-plane thermal solver
-                                           ├── first-order microstrip SI
+                                           ├── microstrip/stripline SI
                                            ├── DC current distribution
                                            ├── lumped RLC ringing
                                            ├── revision summary/diff
@@ -293,7 +293,7 @@ Detailed responsibilities and data flow are in [ARCHITECTURE.md](ARCHITECTURE.md
 - **earcutr** for polygon/board-with-holes triangulation (ISC).
 - **First-party analysis** in `cs-analysis`: steady-state 2D board-plane
   thermal finite volumes, per-layer DC sheet-current distribution, zero-
-  thickness microstrip plus an ideal lossless transmission line, component
+  thickness microstrip or centered-stripline plus an ideal lossless transmission line, component
   reconciliation/provenance, topology/operating point, operating profiles,
   first-order loss models, lumped RLC ringing, revision summaries and LTspice CSV normalization. Netlist connectivity
   optionally invokes KiCad's `kicad-cli`;
@@ -364,7 +364,7 @@ hardware performance has not been benchmarked.
 Verification tooling (`rustfmt` 1.12.0 and Clippy 0.1.101) is installed in an
 isolated rustup toolchain because it was not present in the system Rust
 installation. `cargo fmt --check`, Clippy with `-D warnings`, and the
-143-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
+147-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
 at `~/.local/bin/fasthenry`; Poppler `pdftotext` 26.01.0 is installed for
 local datasheet text. `ollama` is installed but has no local model/server, so
 no actual AI model response was validated. FasterCap, openEMS and Elmer are
@@ -394,10 +394,10 @@ verification.
   via conduction or transient result. The optional KiTherm adapter provides a
   separate 3D source/package case with its own mesh/materials/solver; its
   temperatures are not a datasheet junction-temperature guarantee.
-- Signal integrity is limited to outer-layer, zero-thickness microstrip and an
-  ideal lossless line. Partial reference-plane coverage is allowed with a
-  warning (blocked below 50 %), and inner-layer stripline is explicitly
-  rejected rather than approximated.
+- Signal integrity is limited to first-order zero-thickness microstrip and
+  centered-stripline approximations plus an ideal lossless line. Partial
+  reference-plane coverage is allowed with a warning (blocked below 50 %);
+  asymmetric stripline spacing/permittivity is approximated and warned about.
 - The SI source/load/rise-time defaults are illustrative inputs, not extracted
   device or circuit models.
 - The DC current model is steady-state sheet conduction on selected-net copper.
@@ -462,7 +462,7 @@ verification.
    temperature-dependent loss models and transient/package paths; extend the
    now-integrated KiTherm adapter with cancellation, retained workspaces,
    Elmer/sweep selection and validation cases; then board-copper FastHenry
-   extraction, aggressor/victim coupling, inner-layer stripline, loss-aware
+   extraction, aggressor/victim coupling, loss-aware/coupled
    signal integrity and AC/skin-effect current.
 4. After that, FasterCap/openEMS adapters, provider-specific AI setup and
    datasheet-grounded prompts, additional report formats

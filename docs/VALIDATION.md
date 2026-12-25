@@ -24,7 +24,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **143 tests passed, 0 failed**.
+Result at the snapshot: **147 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -43,7 +43,9 @@ Coverage by area:
   recognition (3 tests), ideal-CCM operating point (6 tests), operating/loss
   (6 tests), LTspice waveform cases (6 tests) and DC current-distribution
   analytics/terminal handling (6 tests) plus RLC switching-ringing analytics
-  (3 tests) and revision summary/diff cases (4 tests).
+  (3 tests) and revision summary/diff cases (4 tests); the 14 signal tests
+  include microstrip, stripline, fixture import, asymmetric-spacing and
+  reflection cases.
 - `cs-app`: polygon-with-holes/islands, pad shapes/rotation, 2D hit-testing,
   2D bottom-view coordinate round-trip, 3D ray-AABB and projected picking,
   scene generation for board/stack, visibility switching, selection/net
@@ -70,7 +72,7 @@ unset; the optional reference power-project test similarly uses
 `CIRCUITSCOPE_REFERENCE_POWER_BOARD`, the KiTherm test uses
 `CIRCUITSCOPE_KITHERM_TEST_BOARD`, the current-distribution test uses
 `CIRCUITSCOPE_CURRENT_TEST_BOARD`, and the FastHenry loop test uses
-`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 143 count.
+`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 147 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -284,6 +286,19 @@ The automated analysis checks are:
   model response was validated, and CircuitScope makes no network request for
   AI assistance itself.
 
+### Stripline extension
+
+- The centered-stripline approximation was checked against the common
+  IPC/NI expression for W = 0.2 mm, h_above = h_below = 0.2 mm,
+  T = 0.0175 mm, b = 0.4175 mm and εr = 4.3: `Z0 = 43.325 Ω`,
+  `εeff = 4.3`.
+- A new 4-layer fixture routes `STRIP` on In1.Cu between full F.Cu and In2.Cu
+  reference planes. Real import + extraction returns `Stripline`, both
+  reference layers, 100% coverage, the expected Z0 and the thickness-weighted
+  permittivity. Asymmetric spacing is unit-tested and warned about.
+- The step response remains ideal/lossless; conductor/dielectric loss,
+  coupling and field-solver validation are not included.
+
 ### Real-board results at this snapshot
 
 **Thermal, SGP40-D-R4:** `U1 = 0.5 W`, ambient 25 °C, 10 W/m²K per exposed
@@ -299,8 +314,8 @@ covers 84.1 % of the route, so the UI displays a partial-reference warning and
 labels the result a first-order estimate. With 3.3 V drive, 50 Ω source,
 1 MΩ load and 0.5 ns rise time, the ideal lossless step response gives
 Γsource = −0.372, Γload = 1.000, 4.53 V peak and 3.30 V steady state. Inner-
-layer stripline, coupling, dielectric/conductor loss and eye/crosstalk
-analysis are not part of this result.
+layer stripline is validated separately; coupling, dielectric/conductor loss
+and eye/crosstalk analysis remain absent.
 
 **Power project understanding, 4-switch buck-boost:** the four populated
 schematic files produced 168 schematic components. With the provided XLSX BOM
@@ -362,6 +377,9 @@ Checked states:
 - SGP40 Analyze workspace: 2D and 3D thermal heatmaps for `U1 = 0.5 W`;
   signal-integrity extraction for `/VCC` with a partial-reference warning; the
   step-response panel before and during playback.
+- 4-layer stripline fixture in Signal Integrity: STRIPLINE badge, In1.Cu
+  selection, Z0 43.3 Ω, effective εr 4.300, delay 0.0069 ns/mm and 100%
+  reference coverage.
 - 4-switch schematic inventory, netlist-backed topology evidence and power
   condition loading; SGP40 Power Analysis component/provenance detail, loss
   editor, waveform signal mapping, post-V×I loss table and the resulting
@@ -518,8 +536,9 @@ some show external user projects. Do not publish those without permission.
   component loss models and LTspice V×I averaging are not validated against
   hardware measurements. Their analytical checks pass, but they are not fit
   for sign-off.
-- Inner-layer stripline, coplanar/lossy/dispersive signal integrity, crosstalk,
-  eye diagrams and multi-port S-parameters.
+- Stripline accuracy against an independent field solver, coplanar/lossy/
+  dispersive signal integrity, crosstalk, eye diagrams and multi-port
+  S-parameters.
 - Full 3D/transient thermal, junction/package/case temperatures, current
   density, parasitic extraction and electromagnetic analysis.
 - KiTherm Elmer-solver selection, radiation/airflow/buoyancy/transient

@@ -137,6 +137,9 @@ cargo run --release -- board.kicad_pcb --view 3d --scene stack \
   model output set analysis inputs, solver outputs or report content, never
   bundle a provider/model/credential, and test timeout, failure and bounded
   output behavior.
+- SI extraction changes must retain layer-kind, reference-coverage and
+  asymmetry warnings, and add formula or fixture coverage; do not present the
+  centered-stripline approximation as a field-solver or lossy-line result.
 - Add small synthetic BOM/workbook/waveform fixtures for parser behavior.
   Provider/datasheet network work must be optional and provenance-preserving.
 - Keep the Power Analysis UI limitations text in sync with the implemented

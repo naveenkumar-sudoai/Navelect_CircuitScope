@@ -1,8 +1,8 @@
 //! Signal-integrity workspace UI and first-order transmission-line results.
 
 use circuitscope_analysis::{
-    SignalError, SignalLine, StepResponse, Termination, extract_microstrip, net_layer_lengths,
-    simulate_step_response,
+    LineKind, SignalError, SignalLine, StepResponse, Termination, extract_signal_line,
+    net_layer_lengths, simulate_step_response,
 };
 use circuitscope_core::{Board, ItemRef};
 use eframe::egui::{
@@ -91,7 +91,7 @@ impl Document {
         };
         self.analysis.si.net = Some(net.clone());
         self.analysis.si.layer = Some(layer.clone());
-        let line = match extract_microstrip(&self.project.board, &net, &layer) {
+        let line = match extract_signal_line(&self.project.board, &net, &layer) {
             Ok(line) => line,
             Err(error) => {
                 self.analysis.si.line = None;
@@ -146,13 +146,19 @@ pub fn show(
                         .color(theme::TEXT),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    badge(ui, "MICROSTRIP", theme::SIGNAL);
+                    let label = signal
+                        .line
+                        .as_ref()
+                        .map(|line| line.line_kind.label().to_ascii_uppercase())
+                        .unwrap_or_else(|| "MICROSTRIP / STRIPLINE".to_owned());
+                    badge(ui, &label, theme::SIGNAL);
                 });
             });
             ui.label(
                 RichText::new(
-                    "First-order microstrip geometry plus an ideal lossless step response. \
-                     Not a full-wave EM, eye-diagram, crosstalk or dielectric-loss simulation.",
+                    "First-order outer-layer microstrip or inner-layer stripline geometry plus an \
+                     ideal lossless step response. Not a full-wave EM, eye-diagram, crosstalk or \
+                     dielectric/conductor-loss simulation.",
                 )
                 .font(FontId::new(10.5, egui::FontFamily::Proportional))
                 .color(theme::TEXT_DIM),
@@ -203,18 +209,6 @@ pub fn show(
                             }
                         });
                     });
-                    if let Some(layer) = signal.layer.as_deref()
-                        && !is_outer_layer(board, layer)
-                    {
-                        ui.label(
-                            RichText::new(
-                                "Inner-layer stripline extraction is not implemented in this slice. \
-                                 Choose an outer copper layer, or keep this result for later work.",
-                            )
-                            .font(FontId::new(10.2, egui::FontFamily::Proportional))
-                            .color(theme::WARNING),
-                        );
-                    }
                 }
             } else {
                 ui.label(text_dim(
@@ -269,12 +263,8 @@ pub fn show(
             }
 
             ui.add_space(6.0);
-            let outer_layer = signal
-                .layer
-                .as_deref()
-                .is_some_and(|layer| is_outer_layer(board, layer));
             let can_analyze = signal.net.is_some()
-                && outer_layer
+                && signal.layer.is_some()
                 && signal.termination.validate().is_ok();
             ui.horizontal(|ui| {
                 let response = ui.add_enabled(
@@ -303,8 +293,6 @@ pub fn show(
                     "Select a routed net first."
                 } else if signal.layer.is_none() {
                     "Select a signal layer first."
-                } else if !outer_layer {
-                    "Only outer copper layers use the implemented microstrip model."
                 } else {
                     "Fix the termination values before analyzing."
                 };
@@ -324,7 +312,7 @@ pub fn show(
                 ui.add_space(3.0);
                 ui.label(
                     RichText::new(format!(
-                        "⚠ Reference plane covers {:.1}% of this route; the result is a \
+                        "⚠ Reference plane coverage is {:.1}% for this route; the result is a \
                          first-order estimate. See the line warnings below.",
                         line.reference_coverage * 100.0
                     ))
@@ -411,10 +399,6 @@ fn clear_signal_outputs(signal: &mut SignalIntegrityState) {
     signal.playing = false;
 }
 
-fn is_outer_layer(board: &Board, layer: &str) -> bool {
-    board.top_copper() == Some(layer) || board.bottom_copper() == Some(layer)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn si_drag_row(
     ui: &mut Ui,
@@ -499,6 +483,7 @@ fn metric_row(ui: &mut Ui, label: &str, value: String) {
 }
 
 fn line_result(ui: &mut Ui, line: &SignalLine) {
+    metric_row(ui, "Line kind", line.line_kind.label().to_owned());
     metric_row(ui, "Z0", format!("{:.1} Ω", line.z0_ohm));
     metric_row(
         ui,
@@ -526,9 +511,13 @@ fn line_result(ui: &mut Ui, line: &SignalLine) {
         );
     }
     metric_row(ui, "Reference", line.reference_layers.join(" / "));
+    let height_label = match line.line_kind {
+        LineKind::Microstrip => "Dielectric height",
+        LineKind::Stripline => "Plane separation",
+    };
     metric_row(
         ui,
-        "Dielectric",
+        height_label,
         format!(
             "{:.3} mm · εr {:.2}",
             line.dielectric_height_mm, line.dielectric_er

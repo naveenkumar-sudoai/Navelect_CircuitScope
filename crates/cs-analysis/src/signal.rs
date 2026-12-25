@@ -1,11 +1,12 @@
 //! First-order signal-integrity calculations.
 //!
-//! The geometry side uses simple quasi-static zero-thickness microstrip design
-//! equations commonly attributed to Hammerstad and Jensen for an outer-layer
-//! net. The waveform side is an ideal lossless transmission-
-//! line step response with source and load impedances. This is intentionally
-//! narrower than a full-wave electromagnetic solver: stripline extraction,
-//! coplanar coupling, dielectric loss, conductor thickness, dispersion and
+//! The geometry side uses simple quasi-static microstrip design equations
+//! commonly attributed to Hammerstad and Jensen for an outer-layer net, and a
+//! centered-stripline approximation for an inner-layer net between two
+//! reference planes. The waveform side is an ideal lossless transmission-line
+//! step response with source and load impedances. This is intentionally
+//! narrower than a full-wave electromagnetic solver: coplanar coupling,
+//! aggressive/victim crosstalk, dielectric/conductor loss, dispersion and
 //! radiation are not included yet.
 
 use std::f64::consts::PI;
@@ -27,18 +28,27 @@ const COVERAGE_SAMPLE_MM: f64 = 0.5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
     Microstrip,
+    Stripline,
 }
 
 impl LineKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Microstrip => "Microstrip",
+            Self::Stripline => "Stripline",
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MicrostripParameters {
+    pub z0_ohm: f64,
+    pub eps_eff: f64,
+    pub delay_ns_per_mm: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StriplineParameters {
     pub z0_ohm: f64,
     pub eps_eff: f64,
     pub delay_ns_per_mm: f64,
@@ -163,10 +173,12 @@ pub enum SignalError {
     UnknownNet(String),
     #[error("Layer `{0}` is not present in the stackup.")]
     MissingStackupLayer(String),
-    #[error(
-        "Microstrip extraction currently supports only outer copper layers; `{0}` is an inner layer."
-    )]
+    #[error("Layer `{0}` is not a copper layer in this board.")]
     UnsupportedLayer(String),
+    #[error("Microstrip extraction requires an outer copper layer; `{0}` is an inner layer.")]
+    NotOuterLayer(String),
+    #[error("Stripline extraction requires an inner copper layer; `{0}` is an outer layer.")]
+    NotInnerLayer(String),
     #[error("Net `{net}` has no routed tracks on layer `{layer}`.")]
     NoTracksOnLayer { net: String, layer: String },
     #[error("Signal analysis needs a stackup with copper and dielectric layers.")]
@@ -250,6 +262,50 @@ pub fn microstrip_parameters(
     })
 }
 
+/// Compute a first-order centered-stripline impedance.
+///
+/// The expression used is the common IPC/NI centered-stripline approximation
+/// `Z0 = 60 ln(4b / (0.67π(0.8W + T))) / sqrt(εr)`, where `b` is the total
+/// separation between the two reference planes and `T` is the signal copper
+/// thickness. It assumes a centered strip in a homogeneous dielectric.
+pub fn stripline_parameters(
+    width_mm: f64,
+    reference_separation_mm: f64,
+    copper_thickness_mm: f64,
+    er: f64,
+) -> Result<StriplineParameters, SignalError> {
+    if !width_mm.is_finite()
+        || width_mm <= 0.0
+        || !reference_separation_mm.is_finite()
+        || reference_separation_mm <= 0.0
+        || !copper_thickness_mm.is_finite()
+        || copper_thickness_mm < 0.0
+        || !er.is_finite()
+        || er < 1.0
+    {
+        return Err(SignalError::InvalidGeometry(
+            "width, reference separation and epsilon_r must be finite; width/separation \
+             must be positive, copper thickness non-negative and epsilon_r at least 1"
+                .to_owned(),
+        ));
+    }
+    let effective_width = 0.8 * width_mm + copper_thickness_mm;
+    let z0 =
+        60.0 * (4.0 * reference_separation_mm / (0.67 * PI * effective_width)).ln() / er.sqrt();
+    if !z0.is_finite() || z0 <= 0.0 {
+        return Err(SignalError::InvalidGeometry(
+            "stripline impedance is not finite for these dimensions".to_owned(),
+        ));
+    }
+    let eps_eff = er;
+    let delay_ns_per_mm = eps_eff.sqrt() * C_NS_PER_MM;
+    Ok(StriplineParameters {
+        z0_ohm: z0,
+        eps_eff,
+        delay_ns_per_mm,
+    })
+}
+
 /// Track length per copper layer for a net, in physical top-to-bottom order.
 pub fn net_layer_lengths(board: &Board, net: &str) -> Vec<(String, f64)> {
     board
@@ -288,7 +344,7 @@ pub fn extract_microstrip(
     let is_top = signal_index == 0;
     let is_bottom = copper_count > 1 && signal_index + 1 == copper_count;
     if !is_top && !is_bottom {
-        return Err(SignalError::UnsupportedLayer(signal_layer.to_owned()));
+        return Err(SignalError::NotOuterLayer(signal_layer.to_owned()));
     }
 
     let reference_layer = if is_top {
@@ -414,6 +470,200 @@ pub fn extract_microstrip(
         warnings,
         assumptions,
     })
+}
+
+/// Extract a first-order inner-layer stripline between the two nearest copper
+/// reference layers.
+pub fn extract_stripline(
+    board: &Board,
+    net: &str,
+    signal_layer: &str,
+) -> Result<SignalLine, SignalError> {
+    if !board.nets.contains_key(net)
+        && !board
+            .tracks
+            .iter()
+            .any(|track| track.net.as_deref() == Some(net))
+    {
+        return Err(SignalError::UnknownNet(net.to_owned()));
+    }
+    let copper_count = board.copper_layers.len();
+    let Some(signal_index) = board.copper_index(signal_layer) else {
+        return Err(SignalError::UnsupportedLayer(signal_layer.to_owned()));
+    };
+    if signal_index == 0 || signal_index + 1 == copper_count {
+        return Err(SignalError::NotInnerLayer(signal_layer.to_owned()));
+    }
+    let above = board.copper_layers[signal_index - 1].clone();
+    let below = board.copper_layers[signal_index + 1].clone();
+
+    let tracks: Vec<&Track> = board
+        .tracks
+        .iter()
+        .filter(|track| track.layer == signal_layer && track.net.as_deref() == Some(net))
+        .collect();
+    if tracks.is_empty() {
+        return Err(SignalError::NoTracksOnLayer {
+            net: net.to_owned(),
+            layer: signal_layer.to_owned(),
+        });
+    }
+    let length_mm: f64 = tracks.iter().map(|track| track.length_mm).sum();
+    if length_mm <= 0.0 || !length_mm.is_finite() {
+        return Err(SignalError::InvalidGeometry(
+            "the selected net has no positive copper length".to_owned(),
+        ));
+    }
+
+    let mut widths: Vec<(f64, f64)> = Vec::new();
+    for track in &tracks {
+        if !track.width_mm.is_finite() || track.width_mm <= 0.0 {
+            return Err(SignalError::InvalidGeometry(format!(
+                "track on {signal_layer} has invalid width {} mm",
+                track.width_mm
+            )));
+        }
+        if let Some((_, width_length)) = widths
+            .iter_mut()
+            .find(|(width, _)| (*width - track.width_mm).abs() < 1.0e-5)
+        {
+            *width_length += track.length_mm;
+        } else {
+            widths.push((track.width_mm, track.length_mm));
+        }
+    }
+    widths.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let width_mm = widths[0].0;
+    let width_options_mm = widths.iter().map(|(width, _)| *width).collect();
+    let mut warnings = Vec::new();
+    if widths.len() > 1 {
+        warnings.push(format!(
+            "This net has multiple widths on {signal_layer}. The first-order model uses \
+             the dominant width {width_mm:.3} mm for the full routed length."
+        ));
+    }
+
+    let (height_above_mm, er_above) = dielectric_between(board, signal_layer, &above)?;
+    let (height_below_mm, er_below) = dielectric_between(board, signal_layer, &below)?;
+    let copper_thickness_mm = board
+        .stackup
+        .iter()
+        .find(|layer| matches!(layer.kind, StackupKind::Copper) && layer.name == signal_layer)
+        .and_then(|layer| layer.thickness_mm);
+    let trace_thickness_mm = match copper_thickness_mm {
+        Some(thickness) if thickness > 0.0 => thickness,
+        _ => {
+            warnings.push(
+                "Signal-layer copper thickness is missing or non-positive; the stripline \
+                 approximation uses T = 0 for the strip width and reference separation."
+                    .to_owned(),
+            );
+            0.0
+        }
+    };
+    let separation_mm = height_above_mm + trace_thickness_mm + height_below_mm;
+    let dielectric_er = (height_above_mm * er_above + height_below_mm * er_below)
+        / (height_above_mm + height_below_mm);
+    if (height_above_mm - height_below_mm).abs() > 1.0e-6 || (er_above - er_below).abs() > 1.0e-6 {
+        warnings.push(
+            "The two reference-plane spacings or permittivities differ. The centered-stripline \
+             approximation uses total separation and a thickness-weighted average εr; the real \
+             field distribution is not symmetric."
+                .to_owned(),
+        );
+    }
+
+    let coverage_above = reference_plane_coverage(board, &tracks, &above);
+    let coverage_below = reference_plane_coverage(board, &tracks, &below);
+    if coverage_above <= 0.0 {
+        return Err(SignalError::NoReferencePlane(above));
+    }
+    if coverage_below <= 0.0 {
+        return Err(SignalError::NoReferencePlane(below));
+    }
+    if coverage_above < REFERENCE_COVERAGE_MIN {
+        return Err(SignalError::ReferencePlaneCoverage {
+            layer: above,
+            coverage: coverage_above * 100.0,
+        });
+    }
+    if coverage_below < REFERENCE_COVERAGE_MIN {
+        return Err(SignalError::ReferencePlaneCoverage {
+            layer: below,
+            coverage: coverage_below * 100.0,
+        });
+    }
+    if coverage_above < REFERENCE_COVERAGE_WARN {
+        warnings.push(format!(
+            "Reference plane {above} covers {:.1}% of the routed net. This stripline result is a \
+             first-order estimate; impedance and delay may differ where the reference is interrupted.",
+            coverage_above * 100.0
+        ));
+    }
+    if coverage_below < REFERENCE_COVERAGE_WARN {
+        warnings.push(format!(
+            "Reference plane {below} covers {:.1}% of the routed net. This stripline result is a \
+             first-order estimate; impedance and delay may differ where the reference is interrupted.",
+            coverage_below * 100.0
+        ));
+    }
+
+    let parameters =
+        stripline_parameters(width_mm, separation_mm, trace_thickness_mm, dielectric_er)?;
+    let reference_coverage = coverage_above.min(coverage_below);
+    let one_way_delay_ns = length_mm * parameters.delay_ns_per_mm;
+    let assumptions = vec![
+        "First-order centered-stripline approximation using total reference separation \
+         h_above + T + h_below and a thickness-weighted average εr."
+            .to_owned(),
+        "The nearest copper layers above and below are assumed to be continuous reference \
+         planes; asymmetry, coplanar copper, dispersion, radiation and dielectric/conductor \
+         loss are not modeled."
+            .to_owned(),
+        "Length is the total routed copper length of this net on the selected layer; \
+         branches, stubs, vias and other layers are not resolved."
+            .to_owned(),
+        "Reflection waveforms use an ideal lossless TEM line with the user-specified source/load \
+         impedances and rise time."
+            .to_owned(),
+    ];
+
+    Ok(SignalLine {
+        net: net.to_owned(),
+        layer: signal_layer.to_owned(),
+        line_kind: LineKind::Stripline,
+        reference_layers: vec![above, below],
+        length_mm,
+        width_mm,
+        width_options_mm,
+        dielectric_height_mm: separation_mm,
+        dielectric_er,
+        copper_thickness_mm,
+        reference_coverage,
+        z0_ohm: parameters.z0_ohm,
+        eps_eff: parameters.eps_eff,
+        delay_ns_per_mm: parameters.delay_ns_per_mm,
+        one_way_delay_ns,
+        warnings,
+        assumptions,
+    })
+}
+
+/// Dispatch a first-order extraction for an outer microstrip or an inner
+/// stripline.
+pub fn extract_signal_line(
+    board: &Board,
+    net: &str,
+    signal_layer: &str,
+) -> Result<SignalLine, SignalError> {
+    let Some(index) = board.copper_index(signal_layer) else {
+        return Err(SignalError::UnsupportedLayer(signal_layer.to_owned()));
+    };
+    if index == 0 || index + 1 == board.copper_layers.len() {
+        extract_microstrip(board, net, signal_layer)
+    } else {
+        extract_stripline(board, net, signal_layer)
+    }
 }
 
 /// Simulate the source and load waveforms of an ideal lossless line driven by
@@ -661,7 +911,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use circuitscope_core::{FilledPolygon, Zone};
+    use circuitscope_core::{FilledPolygon, StackupKind, Track, TrackKind, Zone};
 
     fn fixture_board() -> Board {
         circuitscope_kicad::import_project(
@@ -696,6 +946,77 @@ mod tests {
                 island: false,
             }],
         });
+        board
+    }
+
+    fn fixture_stripline_board() -> Board {
+        let mut board = fixture_board();
+        board.copper_layers = vec![
+            "F.Cu".to_owned(),
+            "In1.Cu".to_owned(),
+            "In2.Cu".to_owned(),
+            "B.Cu".to_owned(),
+        ];
+        let layer = |name: &str, kind: StackupKind, thickness: f64, er: Option<f64>| {
+            circuitscope_core::StackupLayer {
+                name: name.to_owned(),
+                kind,
+                type_name: match kind {
+                    StackupKind::Copper => Some("copper".to_owned()),
+                    StackupKind::Dielectric => Some("prepreg".to_owned()),
+                    _ => None,
+                },
+                thickness_mm: Some(thickness),
+                material: matches!(kind, StackupKind::Dielectric).then(|| "FR4".to_owned()),
+                epsilon_r: er,
+                loss_tangent: matches!(kind, StackupKind::Dielectric).then_some(0.02),
+                color: None,
+            }
+        };
+        board.stackup = vec![
+            layer("F.Cu", StackupKind::Copper, 0.035, None),
+            layer("dielectric 1", StackupKind::Dielectric, 0.2, Some(4.3)),
+            layer("In1.Cu", StackupKind::Copper, 0.0175, None),
+            layer("dielectric 2", StackupKind::Dielectric, 0.2, Some(4.3)),
+            layer("In2.Cu", StackupKind::Copper, 0.0175, None),
+            layer("dielectric 3", StackupKind::Dielectric, 0.2, Some(4.3)),
+            layer("B.Cu", StackupKind::Copper, 0.035, None),
+        ];
+        board.tracks.push(Track {
+            kind: TrackKind::Segment,
+            start: Point::new(0.0, 0.0),
+            end: Point::new(10.0, 0.0),
+            mid: None,
+            layer: "In1.Cu".to_owned(),
+            width_mm: 0.2,
+            net: Some("STRIP".to_owned()),
+            points: vec![Point::new(0.0, 0.0), Point::new(10.0, 0.0)],
+            length_mm: 10.0,
+        });
+        let plane = |layer: &str| Zone {
+            net: Some("GND".to_owned()),
+            name: Some("test reference plane".to_owned()),
+            layers: vec![layer.to_owned()],
+            priority: 0,
+            fill_enabled: true,
+            outline: vec![vec![
+                Point::new(-1.0, -1.0),
+                Point::new(11.0, -1.0),
+                Point::new(11.0, 1.0),
+                Point::new(-1.0, 1.0),
+            ]],
+            filled: vec![FilledPolygon {
+                layer: layer.to_owned(),
+                points: vec![
+                    Point::new(-1.0, -1.0),
+                    Point::new(11.0, -1.0),
+                    Point::new(11.0, 1.0),
+                    Point::new(-1.0, 1.0),
+                ],
+                island: false,
+            }],
+        };
+        board.zones = vec![plane("F.Cu"), plane("In2.Cu")];
         board
     }
 
@@ -737,6 +1058,72 @@ mod tests {
             "expected effective permittivity near 3.27, got {}",
             parameters.eps_eff
         );
+    }
+
+    #[test]
+    fn stripline_parameters_match_the_centered_stripline_approximation() {
+        let parameters = stripline_parameters(0.2, 0.4175, 0.0175, 4.3).unwrap();
+        assert!(
+            (parameters.z0_ohm - 43.325350).abs() < 0.001,
+            "expected about 43.325 ohm, got {}",
+            parameters.z0_ohm
+        );
+        assert!((parameters.eps_eff - 4.3).abs() < 1.0e-9);
+        assert!((parameters.delay_ns_per_mm - 4.3_f64.sqrt() * C_NS_PER_MM).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn extracts_an_inner_stripline_with_two_reference_planes() {
+        let board = fixture_stripline_board();
+        let line = extract_signal_line(&board, "STRIP", "In1.Cu").unwrap();
+        assert_eq!(line.line_kind, LineKind::Stripline);
+        assert_eq!(
+            line.reference_layers,
+            vec!["F.Cu".to_owned(), "In2.Cu".to_owned()]
+        );
+        assert!((line.length_mm - 10.0).abs() < 1.0e-9);
+        assert!((line.width_mm - 0.2).abs() < 1.0e-9);
+        assert!((line.dielectric_height_mm - 0.4175).abs() < 1.0e-9);
+        assert!((line.dielectric_er - 4.3).abs() < 1.0e-9);
+        assert!((line.z0_ohm - 43.325350).abs() < 0.001);
+        assert!(line.reference_coverage > 0.999);
+    }
+
+    #[test]
+    fn asymmetric_stripline_spacing_is_reported() {
+        let mut board = fixture_stripline_board();
+        board
+            .stackup
+            .iter_mut()
+            .find(|layer| layer.name == "dielectric 2")
+            .expect("second dielectric")
+            .thickness_mm = Some(0.3);
+        let line = extract_stripline(&board, "STRIP", "In1.Cu").unwrap();
+        assert!((line.dielectric_height_mm - 0.5175).abs() < 1.0e-9);
+        assert!(
+            line.warnings
+                .iter()
+                .any(|warning| warning.contains("differ"))
+        );
+    }
+
+    #[test]
+    fn imports_the_four_layer_fixture_and_extracts_its_stripline() {
+        let board = circuitscope_kicad::import_project(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/board_4layer_stripline.kicad_pcb"),
+        )
+        .unwrap()
+        .board;
+        let line = extract_signal_line(&board, "STRIP", "In1.Cu").unwrap();
+        assert_eq!(line.line_kind, LineKind::Stripline);
+        assert_eq!(
+            line.reference_layers,
+            vec!["F.Cu".to_owned(), "In2.Cu".to_owned()]
+        );
+        assert!((line.z0_ohm - 43.325350).abs() < 0.001);
+        assert!((line.dielectric_height_mm - 0.4175).abs() < 1.0e-9);
+        assert!(line.reference_coverage > 0.999);
     }
 
     #[test]
