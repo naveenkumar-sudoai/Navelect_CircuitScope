@@ -24,7 +24,7 @@ Command:
 cargo test --workspace --locked
 ```
 
-Result at the snapshot: **159 tests passed, 0 failed**.
+Result at the snapshot: **160 tests passed, 0 failed**.
 
 Coverage by area:
 
@@ -58,7 +58,7 @@ Coverage by area:
   wiring, RLC workspace response tests and an opt-in background FastHenry
   run, report rendering/write, Revision Lab baseline import/diff and
   datasheet extraction, optional-AI review, coupling state and report loss
-  rendering (44 tests).
+  rendering, camera ray/picking and free-trackball bottom-view tilt (45 tests).
 - `cs-engines`: KiTherm duplicate-power/convention-boundary checks and opt-in
   real KiTherm run; FastHenry deck construction, `Zc.mat` parsing, invalid
   dimensions, the opt-in real U-loop run, and pdftotext probe/missing-file/
@@ -74,7 +74,7 @@ unset; the optional reference power-project test similarly uses
 `CIRCUITSCOPE_REFERENCE_POWER_BOARD`, the KiTherm test uses
 `CIRCUITSCOPE_KITHERM_TEST_BOARD`, the current-distribution test uses
 `CIRCUITSCOPE_CURRENT_TEST_BOARD`, and the FastHenry loop test uses
-`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 159 count.
+`CIRCUITSCOPE_FASTHENRY_TEST=1`. They are included in the 160 count.
 
 Tooling at the snapshot (isolated Rust stable 1.101.0 toolchain):
 
@@ -339,15 +339,18 @@ The automated analysis checks are:
   Tmax 117.80 °C with SPARTA 0.3.9 GPU; this is a fresh run of the same model,
   not a comparison measurement.
 - `chill_vandu` 2D and 3D top/B.Cu-bottom captures were compared before/after.
-  Two brightness passes raised exposure, ambient/headlight lighting and
-  background/mask colors; 3D track ribbons use vertex join/cap disks and larger
-  display-cell Z separation, and 2D tracks now use matching per-vertex round
-  joins/caps (including the selection highlight). These are visual-only
-  changes; imported track lengths and analysis inputs are unchanged.
-- CAD-style navigation was exercised on the debug build with X11 pointer
-  automation: middle-drag orbit, right-drag orbit and Shift+middle-drag pan all
-  changed the rendered view. Orbit drag drives the camera directly at
-  0.010 rad/px. The debug build's screenshots show the updated 3D help line.
+  Brightness passes raised exposure, ambient/headlight/underside lighting,
+  background and B.Cu pour color; 3D track ribbons use vertex join/cap disks
+  and larger display-cell Z separation, and 2D tracks use matching per-vertex
+  round joins/caps (including selection). The extra 2D highlight glow was
+  removed. The unspecified mask substrate is now neutral charcoal, so the
+  copper-pour clearance around traces no longer appears as a green halo.
+- Free CAD-style trackball navigation was exercised on the debug build with
+  X11 pointer automation: middle/right-drag orbit and Shift-middle pan changed
+  the rendered view, and a horizontal drag from the bottom preset tilted and
+  rolled the board away from the pole. Orbit drag drives the camera directly at
+  0.010 rad/px; a unit test covers bottom-view tilt. The debug build's
+  screenshots show the updated free-orbit help line.
 - The project title block's top edge was measured at 18 px after the top-bar
   spacing change (previously close to the window edge).
 
@@ -439,7 +442,8 @@ Checked states:
   captured signal workspace; the formula tests and report loss section
   validate that path.
 - `chill_vandu` 2D and 3D top/B.Cu-bottom before/after captures showing
-  brighter copper/background, joined track corners in both views and the CAD
+  brighter copper/background, joined track corners in both views, neutral
+  default-mask clearances, a bright blue B.Cu underside and the free-trackball
   orbit help line; the project title's increased top spacing; and Switching &
   EM showing FastHenry READY from a minimal-PATH launch (the Run button was not
   pointer-clicked in that capture).
@@ -561,8 +565,8 @@ regular screenshot runs but not pointer-automated. Not yet scripted:
   pointer typing;
 - drag-and-drop of a project file;
 - scroll-wheel zoom, Shift+left/right-drag pan and 3D click-selection through
-  the UI (middle/right orbit and Shift+middle pan were pointer-verified; the
-  camera/picking maths has unit tests);
+  the UI (middle/right orbit, Shift+middle pan and bottom-view horizontal tilt
+  were pointer-verified; the camera/picking maths has unit tests);
 - global keyboard shortcuts (Ctrl+O, 1/2, F, M, Esc) and 3D toolbar buttons
   (Layer stack, Iso/Top/Bottom, Fit).
 

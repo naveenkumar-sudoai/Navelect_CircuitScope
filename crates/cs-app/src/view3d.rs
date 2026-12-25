@@ -1,4 +1,4 @@
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
 use circuitscope_core::board::via_uses_layer;
 use circuitscope_core::geometry::{Point, distance};
@@ -9,7 +9,7 @@ use eframe::egui::{
 };
 use eframe::egui_wgpu;
 use glam::camera::rh::{proj::directx, view};
-use glam::{Mat4, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 
 use crate::document::{Document, LayerView};
 use crate::renderer3d::{RenderCamera, ViewportCallback};
@@ -24,20 +24,26 @@ pub const FOV_Y: f32 = 0.558_505_4; // 32 degrees
 #[derive(Clone, Copy, Debug)]
 struct OrbitCamera {
     target: Vec3,
-    yaw: f32,
-    pitch: f32,
+    orientation: Quat,
     distance: f32,
+}
+
+fn orientation_from_yaw_pitch(yaw: f32, pitch: f32) -> Quat {
+    let (sin_yaw, cos_yaw) = yaw.sin_cos();
+    let (sin_pitch, cos_pitch) = pitch.sin_cos();
+    let back = Vec3::new(cos_pitch * sin_yaw, cos_pitch * cos_yaw, sin_pitch).normalize_or_zero();
+    let right = Vec3::Z.cross(back).normalize_or_zero();
+    let up = back.cross(right).normalize_or_zero();
+    Quat::from_mat3(&Mat3::from_cols(right, up, back))
 }
 
 impl OrbitCamera {
     fn eye(self) -> Vec3 {
-        let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
-        let (sin_pitch, cos_pitch) = self.pitch.sin_cos();
-        self.target + Vec3::new(cos_pitch * sin_yaw, cos_pitch * cos_yaw, sin_pitch) * self.distance
+        self.target + self.orientation * Vec3::Z * self.distance
     }
 
     fn view(self) -> Mat4 {
-        view::look_at_mat4(self.eye(), self.target, Vec3::Z)
+        view::look_at_mat4(self.eye(), self.target, self.orientation * Vec3::Y)
     }
 
     fn projection(self, aspect: f32) -> Mat4 {
@@ -78,16 +84,22 @@ impl OrbitCamera {
     }
 
     fn screen_basis(self) -> (Vec3, Vec3) {
-        let forward = (self.target - self.eye()).normalize_or_zero();
-        let right = forward.cross(Vec3::Z).normalize_or_zero();
-        let up = right.cross(forward).normalize_or_zero();
-        (right, up)
+        (self.orientation * Vec3::X, self.orientation * Vec3::Y)
     }
 
     fn pan(self, delta: Vec2, rect: EguiRect) -> Vec3 {
         let (right, up) = self.screen_basis();
         let world_per_pixel = 2.0 * self.distance * (FOV_Y * 0.5).tan() / rect.height().max(1.0);
         -right * (delta.x * world_per_pixel) + up * (delta.y * world_per_pixel)
+    }
+
+    fn rotate_by(&mut self, delta: Vec2) {
+        // Trackball rotation around the camera's own axes, not a clamped
+        // world-Z yaw/pitch. This stays free at the top/bottom poles and can
+        // roll naturally during diagonal drags.
+        let rotation =
+            Quat::from_rotation_y(delta.x * 0.010) * Quat::from_rotation_x(delta.y * 0.010);
+        self.orientation = (self.orientation * rotation).normalize();
     }
 }
 
@@ -118,8 +130,7 @@ impl Default for View3D {
     fn default() -> Self {
         let camera = OrbitCamera {
             target: Vec3::ZERO,
-            yaw: 2.4,
-            pitch: 0.92,
+            orientation: orientation_from_yaw_pitch(2.4, 0.92),
             distance: 120.0,
         };
         Self {
@@ -141,16 +152,13 @@ impl View3D {
     pub fn set_preset(&mut self, preset: ViewPreset) {
         match preset {
             ViewPreset::Iso => {
-                self.goal.yaw = 2.4;
-                self.goal.pitch = 0.92;
+                self.goal.orientation = orientation_from_yaw_pitch(2.4, 0.92);
             }
             ViewPreset::Top => {
-                self.goal.yaw = PI;
-                self.goal.pitch = 1.48;
+                self.goal.orientation = orientation_from_yaw_pitch(PI, 1.48);
             }
             ViewPreset::Bottom => {
-                self.goal.yaw = PI;
-                self.goal.pitch = -1.48;
+                self.goal.orientation = orientation_from_yaw_pitch(PI, -1.48);
             }
         }
         self.preset = Some(preset);
@@ -169,20 +177,15 @@ impl View3D {
 
     fn settle(&mut self, dt: f32) -> bool {
         let factor = 1.0 - (-dt.clamp(0.001, 0.1) * 12.0).exp();
-        let mut delta_yaw = self.goal.yaw - self.camera.yaw;
-        while delta_yaw > PI {
-            delta_yaw -= TAU;
-        }
-        while delta_yaw < -PI {
-            delta_yaw += TAU;
-        }
-        self.camera.yaw += delta_yaw * factor;
-        self.camera.pitch += (self.goal.pitch - self.camera.pitch) * factor;
+        self.camera.orientation = self
+            .camera
+            .orientation
+            .slerp(self.goal.orientation, factor)
+            .normalize();
         self.camera.distance += (self.goal.distance - self.camera.distance) * factor;
         self.camera.target = self.camera.target.lerp(self.goal.target, factor);
 
-        let close = delta_yaw.abs() < 0.0005
-            && (self.goal.pitch - self.camera.pitch).abs() < 0.0005
+        let close = self.camera.orientation.angle_between(self.goal.orientation) < 0.0005
             && (self.goal.distance - self.camera.distance).abs() < 0.005
             && self.goal.target.distance(self.camera.target) < 0.005;
         if close {
@@ -262,8 +265,7 @@ pub fn show(ui: &mut Ui, rect: EguiRect, document: &mut Document, gpu_available:
             view3d.goal.target += view3d.camera.pan(delta, rect);
             view3d.preset = None;
         } else {
-            view3d.goal.yaw -= delta.x * 0.010;
-            view3d.goal.pitch = (view3d.goal.pitch - delta.y * 0.010).clamp(-1.48, 1.48);
+            view3d.goal.rotate_by(delta);
             view3d.preset = None;
         }
     }
@@ -894,6 +896,20 @@ mod tests {
     }
 
     #[test]
+    fn trackball_can_tilt_away_from_the_bottom_pole() {
+        let mut camera = OrbitCamera {
+            target: Vec3::ZERO,
+            orientation: orientation_from_yaw_pitch(PI, -1.48),
+            distance: 70.0,
+        };
+        let before = camera.eye().normalize();
+        camera.rotate_by(vec2(100.0, 0.0));
+        let after = camera.eye().normalize();
+        assert!(before.distance(after) > 0.5);
+        assert!(after.z.abs() < 0.99, "bottom view did not tilt: {after:?}");
+    }
+
+    #[test]
     fn projected_component_centre_is_pickable() {
         let document = fixture_document();
         let board = document.board();
@@ -901,8 +917,7 @@ mod tests {
         let rect = EguiRect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0));
         let camera = OrbitCamera {
             target: Vec3::ZERO,
-            yaw: 2.4,
-            pitch: 0.92,
+            orientation: orientation_from_yaw_pitch(2.4, 0.92),
             distance: 70.0,
         };
         let footprint = &board.footprints[0];
@@ -979,10 +994,10 @@ fn draw_help(
 ) {
     let help = match mode {
         SceneMode::Board => {
-            "Drag / middle-drag / right-drag to orbit  ·  Shift-drag to pan  ·  Scroll to zoom  ·  Double-click to fit"
+            "Free orbit: drag / middle-drag / right-drag  ·  Shift-drag pan  ·  Scroll zoom  ·  Double-click fit"
         }
         SceneMode::Stack => {
-            "Copper layers separated  ·  Drag/middle/right-drag to orbit  ·  Shift-drag to pan  ·  Scroll to zoom"
+            "Copper layers separated  ·  Free orbit: drag/middle/right-drag  ·  Shift-drag pan  ·  Scroll zoom"
         }
     };
     let _ = (board, frame);

@@ -66,10 +66,11 @@ fn fs_scene(input: SceneOut, @builtin(front_facing) front_facing: bool) -> @loca
     let headlight = max(dot(normal, view), 0.0);
 
     let hemisphere = mix(0.36, 0.88, normal.z * 0.5 + 0.5);
-    let exposure = 1.65;
+    let underside = max(-normal.z, 0.0) * 0.40;
+    let exposure = 1.60;
     let diffuse = base_color
-        * (0.26 + 0.58 * key + 0.18 * fill + 0.10 * rim + hemisphere * 0.20 + headlight * 0.38)
-        * (1.0 - metallic * 0.55)
+        * (0.28 + 0.58 * key + 0.18 * fill + 0.10 * rim + hemisphere * 0.22 + headlight * 0.34 + underside)
+        * (1.0 - metallic * 0.50)
         * exposure;
 
     let half_key = normalize(key_direction + view);
@@ -104,10 +105,10 @@ fn vs_background(@builtin(vertex_index) index: u32) -> ScreenOut {
 
 @fragment
 fn fs_background(input: ScreenOut) -> @location(0) vec4<f32> {
-    let top = vec3<f32>(0.025, 0.040, 0.064);
-    let bottom = vec3<f32>(0.070, 0.100, 0.150);
+    let top = vec3<f32>(0.030, 0.047, 0.073);
+    let bottom = vec3<f32>(0.080, 0.114, 0.168);
     let centered = (input.uv - vec2<f32>(0.5, 0.44)) * vec2<f32>(1.0, 1.15);
-    let glow = exp(-dot(centered, centered) * 4.5) * vec3<f32>(0.065, 0.170, 0.170);
+    let glow = exp(-dot(centered, centered) * 4.5) * vec3<f32>(0.070, 0.180, 0.180);
     let vignette = 1.0 - 0.18 * pow(length((input.uv - vec2<f32>(0.5)) * vec2<f32>(1.0, 1.25)), 2.0);
     let color = mix(top, bottom, smoothstep(0.0, 1.0, input.uv.y)) + glow;
     return vec4<f32>(clamp(color * vignette, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);

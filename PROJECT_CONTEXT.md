@@ -139,9 +139,12 @@ Implemented and verified in 0.1.0:
     and pdftotext use it, with environment overrides preserved;
   - Switching & EM auto-probes FastHenry and shows READY when installed;
   - 2D tracks and 3D copper ribbons use per-vertex joins/caps; 3D copper layers
-    use larger display-only Z separation (analysis geometry unchanged);
-  - 3D brightness was raised twice and navigation follows CAD conventions
-    (left/middle/right drag orbits, Shift-drag pans, direct camera tracking);
+    use larger display-only Z separation (analysis geometry unchanged); the
+    default board substrate is neutral charcoal (no green pour clearance
+    halo), the extra 2D highlight glow is gone, and the B.Cu pour/underside
+    brightness was raised;
+  - navigation uses a free CAD-style trackball (left/middle/right drag orbits
+    with roll, Shift-drag pans, direct camera tracking, wheel zoom);
   - the top bar is taller with project-title padding.
 - Unit and integration tests including deterministic fixtures and optional
   external-board connectivity regression tests.
@@ -383,7 +386,7 @@ hardware performance has not been benchmarked.
 Verification tooling (`rustfmt` 1.12.0 and Clippy 0.1.101) is installed in an
 isolated rustup toolchain because it was not present in the system Rust
 installation. `cargo fmt --check`, Clippy with `-D warnings`, and the
-159-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
+160-test workspace suite passed at this snapshot. FastHenry 3.0.1 is installed
 at `~/.local/bin/fasthenry` and is found by the app-menu launch through the
 shared tool resolver. Poppler `pdftotext` 26.01.0 is installed for
 local datasheet text. `ollama` is installed but has no local model/server, so

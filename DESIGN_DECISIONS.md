@@ -644,7 +644,10 @@ future work.
 `~/.local/bin` was not in the GUI session's PATH. Separately, the 3D view
 appeared too dark, orbit dragging was slow, flat segment quads left gaps at
 bends, the same split-route gaps appeared at 2D corners, and the small 6–20 µm
-display-layer separations risked depth-buffer z-fighting.
+display-layer separations risked depth-buffer z-fighting. The clamped yaw/pitch
+camera felt stuck from the bottom view, the B.Cu pour read near-black, and the
+green default substrate made copper-pour clearances look like green halos
+around every trace.
 
 **Decision:** Add a shared `cs-engines::tool::resolve_tool` search covering
 PATH, `XDG_BIN_HOME`, `$HOME/.local/bin`, `$HOME/bin` and common system
@@ -652,17 +655,20 @@ locations, while preserving `CIRCUITSCOPE_*` overrides. Use it in FastHenry,
 KiTherm and pdftotext adapters, and auto-probe FastHenry when Switching & EM
 first opens. For 2D and 3D display only, place a round join/cap disk at every
 track vertex, increase board/copper display Z separations, raise shader
-exposure/ambient/headlight and background/mask brightness in two passes,
-reduce metallic diffuse attenuation, and increase orbit drag sensitivity.
-Adopt CAD-style 3D navigation: left, middle or right drag orbits, Shift-drag
-pans, and orbit drag updates the camera directly. Increase the top panel height
-and add project-title top padding.
+exposure/ambient/headlight/underside lighting and background/mask brightness,
+reduce metallic diffuse attenuation, brighten the B.Cu pour tint, and replace
+the green default substrate with neutral charcoal. Remove the extra 2D
+highlight glow. Adopt a CAD-style free trackball: left, middle or right drag
+orbits with roll around the camera's own axes, Shift-drag pans, and orbit drag
+updates the camera directly. Increase the top panel height and add
+project-title top padding.
 
 **Consequences:** User-local tools work from the app menu and FastHenry is
 ready without an extra click. The 2D/3D views have continuous copper corners
-and a brighter, more responsive 3D scene, but the display join disks and Z
-offsets are strictly visual; analysis continues to use the imported board
-geometry. The resolver still requires explicit env overrides to be valid
+and a brighter, freely orbitable 3D scene without green pour-halo defaults;
+boards with an explicit mask colour keep it. The display join disks, substrate
+defaults and Z offsets are strictly visual; analysis continues to use the
+imported board geometry. The resolver still requires explicit env overrides to be valid
 executable paths.
 
 ## Open decisions

@@ -711,7 +711,7 @@ fn draw_copper(
                 continue;
             }
             let color = theme::net_color(base, track.net.as_deref(), highlight);
-            calligraphy_track(painter, track, canvas, color, highlight);
+            calligraphy_track(painter, track, canvas, color);
         }
     }
 
@@ -753,13 +753,7 @@ fn draw_copper(
     }
 }
 
-fn calligraphy_track(
-    painter: &Painter,
-    track: &Track,
-    canvas: &CanvasTransform,
-    color: Color32,
-    highlight: Option<&str>,
-) {
+fn calligraphy_track(painter: &Painter, track: &Track, canvas: &CanvasTransform, color: Color32) {
     let width = ((track.width_mm as f32) * canvas.zoom).max(1.1);
     let points: Vec<Pos2> = track
         .points
@@ -768,23 +762,6 @@ fn calligraphy_track(
         .collect();
     if points.len() < 2 {
         return;
-    }
-    if highlight.is_some() && color == theme::ACCENT_BRIGHT {
-        painter.add(Shape::line(
-            points.clone(),
-            Stroke::new(
-                width + 6.0,
-                Color32::from_rgba_unmultiplied(86, 228, 202, 42),
-            ),
-        ));
-        let radius = (width + 6.0) * 0.5;
-        for point in &points {
-            painter.circle_filled(
-                *point,
-                radius,
-                Color32::from_rgba_unmultiplied(86, 228, 202, 42),
-            );
-        }
     }
     painter.add(Shape::line(points.clone(), Stroke::new(width, color)));
     // Egui's polyline miter only helps inside one track; routes are commonly

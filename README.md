@@ -65,8 +65,11 @@ decoration.
   Copper display ribbons use round vertex caps plus depth-separated copper
   layers so tracks stay visually continuous instead of breaking at bends or
   z-fighting with planes. Navigation follows CAD conventions: drag,
-  middle-drag or right-drag orbits, Shift-drag pans, the wheel zooms and
-  double-click fits; orbit dragging drives the camera directly.
+  middle-drag or right-drag orbits with a free screen-space trackball,
+  Shift-drag pans, the wheel zooms and double-click fits; orbit dragging
+  drives the camera directly and can roll naturally. Boards without a
+  stackup mask color use a neutral charcoal substrate instead of the old
+  green default, so copper-pour clearances no longer read as green halos.
 - **Board thermal analysis (first slice)** — steady-state 2D finite-volume
   conduction in the board plane with top/bottom convection, stackup copper
   coverage and explicit heat sources. The result is shown as a 2D/3D heatmap
@@ -538,11 +541,13 @@ Tmax 117.80 °C, SPARTA 0.3.9 GPU). 3D screenshots confirmed joined/capped
 copper ribbons, depth-separated copper layers, brighter exposure/backgrounds
 and a larger project-title top margin. The second display pass added the same
 round vertex joins to 2D tracks, raised 3D exposure/headlight and dark-mask
-brightness again, and switched to CAD-style middle/right-drag orbit with
-direct camera tracking; pointer automation verified middle- and right-button
-orbit plus Shift-middle pan on the debug build. These display offsets and
-joins are visual-only and do not change track lengths, geometry or analysis
-inputs.
+brightness again, and switched to a CAD-style free trackball orbit; pointer
+automation verified middle- and right-button orbit, Shift-middle pan and
+horizontal drag tilting away from the bottom view on the debug build. A final
+pass removed the extra 2D highlight glow, neutralized the unspecified board
+substrate to charcoal, and brightened the B.Cu pour; no green clearance halo
+remains on the default-mask board. These display offsets and joins are
+visual-only and do not change track lengths, geometry or analysis inputs.
 
 The rotation and back-side placement convention was verified by checking that
 imported pad centres land near same-net track endpoints/vias across real
@@ -576,10 +581,10 @@ CIRCUITSCOPE_FASTHENRY_TEST=1 \
   cargo test -p circuitscope-engines fasthenry::tests::optional_external_fasthenry_loop -- --nocapture
 ```
 
-At the 0.1.0 snapshot this is **159 tests**, all passing. The suite now covers
+At the 0.1.0 snapshot this is **160 tests**, all passing. The suite now covers
 analytical thermal balance, microstrip/stripline/reflection and
-coupled-microstrip modal, first-order line-loss and shared-tool-discovery
-cases, schematic and
+coupled-microstrip modal, first-order line-loss, shared-tool-discovery and
+free-trackball camera cases, schematic and
 BOM parsing (CSV/TSV/XLSX), KiCad netlist export/parsing, component
 provenance/connectivity, connectivity-backed power-stage recognition,
 ideal-CCM operating-point calculations, loss models, LTspice waveform

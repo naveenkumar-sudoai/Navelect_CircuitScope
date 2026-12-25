@@ -518,9 +518,9 @@ impl MeshBuilder {
         let top = frame.top();
         let bottom = frame.bottom();
         let top_color =
-            mask_color(request.board, "F.Mask").unwrap_or(egui::Color32::from_rgb(52, 106, 94));
+            mask_color(request.board, "F.Mask").unwrap_or(egui::Color32::from_rgb(48, 52, 60));
         let bottom_color =
-            mask_color(request.board, "B.Mask").unwrap_or(egui::Color32::from_rgb(50, 98, 116));
+            mask_color(request.board, "B.Mask").unwrap_or(egui::Color32::from_rgb(40, 46, 58));
         let top_material = Material::new(top_color, 0.0, 0.58);
         let bottom_material = Material::new(bottom_color, 0.0, 0.58);
         let side_material = Material::new(theme::FR4_SIDE, 0.0, 0.8);
@@ -688,8 +688,12 @@ impl MeshBuilder {
                 continue;
             }
             let color = if request.mode == SceneMode::Board {
+                // The underside is dominated by its pour, so the default B.Cu
+                // 0.42 tint reads almost black under the camera headlight.
+                // Keep F.Cu's restrained tint but let B.Cu show its copper.
+                let tint = if layer == "B.Cu" { 0.78 } else { 0.42 };
                 theme::net_color(
-                    base.gamma_multiply(0.42),
+                    base.gamma_multiply(tint),
                     zone.net.as_deref(),
                     request.highlight_net,
                 )
@@ -999,9 +1003,9 @@ fn mask_color(board: &Board, layer: &str) -> Option<egui::Color32> {
     let entry = board.stackup.iter().find(|entry| entry.name == layer)?;
     let color = entry.color.as_deref()?.to_ascii_lowercase();
     if color.contains("black") {
-        Some(egui::Color32::from_rgb(88, 100, 118))
+        Some(egui::Color32::from_rgb(108, 120, 140))
     } else if color.contains("blue") {
-        Some(egui::Color32::from_rgb(44, 104, 162))
+        Some(egui::Color32::from_rgb(50, 114, 174))
     } else if color.contains("red") {
         Some(egui::Color32::from_rgb(118, 40, 40))
     } else if color.contains("purple") {
@@ -1011,9 +1015,9 @@ fn mask_color(board: &Board, layer: &str) -> Option<egui::Color32> {
     } else if color.contains("yellow") {
         Some(egui::Color32::from_rgb(152, 122, 46))
     } else if color.contains("green") {
-        Some(egui::Color32::from_rgb(46, 120, 100))
+        Some(egui::Color32::from_rgb(50, 126, 106))
     } else if color.contains("fr4") {
-        Some(egui::Color32::from_rgb(44, 100, 88))
+        Some(egui::Color32::from_rgb(50, 108, 96))
     } else {
         None
     }

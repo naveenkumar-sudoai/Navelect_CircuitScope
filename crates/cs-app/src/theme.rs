@@ -30,8 +30,11 @@ pub const COPPER: Color32 = Color32::from_rgb(240, 160, 92);
 pub const SUCCESS: Color32 = Color32::from_rgb(92, 220, 164);
 pub const WARNING: Color32 = Color32::from_rgb(244, 187, 93);
 pub const ERROR: Color32 = Color32::from_rgb(255, 113, 113);
-pub const BOARD_TOP: Color32 = Color32::from_rgb(13, 45, 40);
-pub const BOARD_BOTTOM: Color32 = Color32::from_rgb(12, 35, 37);
+// Neutral default solder-mask/base colour. The old green default was visible
+// as a green halo in the pour clearances around every copper trace on boards
+// that do not specify a mask colour in their stackup.
+pub const BOARD_TOP: Color32 = Color32::from_rgb(20, 22, 26);
+pub const BOARD_BOTTOM: Color32 = Color32::from_rgb(14, 18, 24);
 pub const FR4_SIDE: Color32 = Color32::from_rgb(102, 85, 54);
 
 pub const FAMILY_SEMIBOLD: &str = "Inter SemiBold";

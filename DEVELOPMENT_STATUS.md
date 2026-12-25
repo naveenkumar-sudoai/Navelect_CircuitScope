@@ -490,18 +490,24 @@ The Phase 1 foundation is usable. It is not a completed product.
   vertex and use larger Z separation for board copper, tracks, pads and vias
   to avoid depth-buffer z-fighting. The same per-vertex round join/cap disk is
   now drawn for 2D tracks, including the selection highlight, so split route
-  records no longer leave broken corners in the 2D view. These are
-  display-only changes; analysis still uses the imported track points and
-  lengths.
+  records no longer leave broken corners in the 2D view. The extra green
+  highlight halo/glow was removed; net selection still recolours the matching
+  net. These are display-only changes; analysis still uses the imported track
+  points and lengths.
 - 3D brightness was raised twice: shader exposure/ambient/headlight/background
   changes, brighter black/blue/green/FR4 mask colors, and less metallic
-  diffuse attenuation. The final pass also lifted the black bottom-mask and
-  headlight terms so underside views are no longer near-black.
-- Navigation now follows CAD conventions: left, middle or right drag orbits,
-  Shift-drag pans, scroll zooms, and double-click fits. Orbit dragging updates
-  the camera directly (no easing tail) while still using 0.010 rad/px drag
-  sensitivity; middle- and right-button orbit plus Shift-middle pan were
-  pointer-verified through the debug build.
+  diffuse attenuation. The final pass lifted the B.Cu pour tint, underside
+  light and headlight terms so the bottom view is no longer near-black.
+- Boards without a stackup mask colour now use a neutral charcoal substrate
+  instead of the green default. This removes the green copper-pour clearance
+  halo around traces in both 2D and 3D; boards with an explicit mask colour
+  keep that colour.
+- Navigation now follows CAD conventions: left, middle or right drag performs
+  a free screen-space trackball orbit, Shift-drag pans, scroll zooms, and
+  double-click fits. Orbit dragging updates the camera directly and can roll
+  out of the top/bottom poles; a unit test covers tilting away from the bottom
+  view. Middle/right orbit, Shift-middle pan and horizontal drag from the
+  bottom view were pointer-verified through the debug build.
 - The top bar height/margin was increased and the project block has explicit
   top padding; the project name no longer sits against the window edge.
 
@@ -517,7 +523,7 @@ The Phase 1 foundation is usable. It is not a completed product.
 At the time of writing:
 
 ```text
-cargo test --workspace --locked      # 159 tests
+cargo test --workspace --locked      # 160 tests
 ```
 
 Current count after the last additions:
@@ -535,13 +541,13 @@ Current count after the last additions:
   3 FastHenry adapter/deck/parser tests, 1 opt-in FastHenry loop run, 4
   pdftotext datasheet adapter cases, 3 AI-command adapter cases and 2 shared
   tool-discovery cases).
-- `cs-app` library tests: 44 (including current-startup mapping, PI selection/
+- `cs-app` library tests: 45 (including current-startup mapping, PI selection/
   request mapping, background current solve, RLC workspace responses, an
   opt-in background FastHenry run, report render/write, Revision Lab baseline
   import and diff, datasheet extraction state, optional-AI review state and
   coupling state/startup and report loss rendering).
 - Binary/CLI tests: 11.
-- **Total: 159**. Optional external-board, external-power-board,
+- **Total: 160**. Optional external-board, external-power-board,
   external-KiTherm, external-current-board and FastHenry loop tests are
   included; they return early unless the matching environment variable is set.
 
@@ -557,7 +563,8 @@ Tests cover:
 - outline stitching/open-chain detection;
 - geometry/pad rotation and hit-testing;
 - board-with-holes and island triangulation;
-- 2D/3D picking;
+- 2D/3D picking, camera ray tests and free-trackball tilt away from the bottom
+  pole;
 - layer visibility, scene modes and scene generation;
 - net highlight and selection state;
 - CLI parsing and automation `--select` resolution;
@@ -732,13 +739,14 @@ Real-board checks run through the application at this snapshot:
   `PATH=/usr/bin:/bin`, Switching & EM auto-probed and found
   `/home/naveenkumar/.local/bin/fasthenry` (FastHenry 3.0.1) and enabled the
   loop run. KiTherm was revalidated through the shared resolver (U1 source/
-  body Tmax 117.80 °C, SPARTA 0.3.9 GPU). Before/after 3D captures confirmed
-  two brightness passes, continuous copper ribbons with vertex joins and
-  better copper-layer separation; the second pass also added 2D per-vertex
-  track joins and CAD-style middle/right-drag orbit with direct camera
-  tracking (middle- and right-button orbit plus Shift-middle pan were
-  pointer-tested). Orbit sensitivity and top-bar spacing were increased.
-  These display changes are visual-only.
+  body Tmax 117.80 °C, SPARTA 0.3.9 GPU). Before/after captures confirmed
+  continuous copper corners in 2D and 3D, better copper-layer separation,
+  neutral charcoal default-mask clearances (no green pour halo), and a bright
+  blue B.Cu underside. Navigation was pointer-verified for middle/right
+  trackball orbit, Shift-middle pan and horizontal drag tilting away from the
+  bottom view. The free-trackball bottom-tilt case is unit-tested. Orbit
+  sensitivity and top-bar spacing were increased; display changes are
+  visual-only.
 
 Additional verification in the handoff environment:
 
@@ -751,7 +759,7 @@ Additional verification in the handoff environment:
   reader, optional AI assistant, stripline SI, coupled-microstrip modal
   analysis, first-order line loss, shared tool discovery and 3D usability
   fixes completed and was installed to `~/.local`.
-  `cargo test --workspace --locked` passed all 159
+  `cargo test --workspace --locked` passed all 160
   tests.
 - `scripts/install-local.sh` was exercised against a temporary `PREFIX` and
   then into `~/.local`; it installed the binary, icon and desktop entry. The
@@ -781,11 +789,13 @@ Additional verification in the handoff environment:
   16 mm) into the report. With a GUI-like `PATH=/usr/bin:/bin`, the installed
   Switching & EM workspace auto-probed FastHenry and showed READY with
   `/home/naveenkumar/.local/bin/fasthenry` and an enabled loop button. Installed
-  2D/3D captures of `chill_vandu` confirmed the second brightness pass, round
-  track joins in both views, the CAD orbit help line and improved project-title
-  spacing. A live installed-release test with a slow middle-button drag changed
-  the rendered 3D view, confirming CAD-style orbit input; the debug build also
-  verified right-drag orbit and Shift+middle pan.
+  2D/3D captures of `chill_vandu` confirmed round track joins in both views,
+  neutral charcoal default-mask clearances (no green pour halo), a bright blue
+  B.Cu underside, the free-trackball help line and improved project-title
+  spacing. A live installed-release test with a slow middle-button drag, and a
+  second test dragging horizontally from the bottom preset, both changed the
+  rendered 3D view; the debug build also verified right-drag orbit and
+  Shift+middle pan, and the bottom-tilt case is unit-tested.
 - The release binary was driven through X11/XWayland with `xdotool` to verify
   live pointer/keyboard interactions: 2D/3D switching, Parts tab search typing,
   2D pad selection from the canvas, Measure with two points, and 3D orbit drag.
@@ -851,8 +861,9 @@ captured for:
   screenshot because no local model was available;
 - `chill_vandu` 2D and 3D top/bottom before/after usability captures: brighter
   board/background/mask, round track joins in both views, depth-separated
-  copper layers (blue B.Cu traces remain visually continuous), the CAD orbit
-  help line and the increased project-title top padding;
+  copper layers, neutral charcoal default-mask clearances (no green pour
+  halo), a bright blue B.Cu underside, the free-trackball help line and the
+  increased project-title top padding;
 - 4-layer `sneaky_assistant` board: 2D and 3D exploded stack;
 - valid empty board;
 - bad path error state.

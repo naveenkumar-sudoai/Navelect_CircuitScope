@@ -302,7 +302,7 @@ Application modules:
 | `polygon.rs` | Polygon cleaning, earcutr triangulation with holes/islands, board render cache |
 | `shapes.rs` | Backwards-compatible re-export of `cs-core::pad_geometry` for 2D/3D pads |
 | `view2d.rs` | 2D camera, painting with round track vertex joins/caps, layer composition, labels, thermal heatmap, selected-layer current-density overlay/legend, picking, measurement, 2D selection |
-| `view3d.rs` | CAD-style orbit camera (left/middle/right-drag orbit, Shift-drag pan, direct camera tracking), picking, selection overlay, labels, HUD, axis gizmo |
+| `view3d.rs` | Free CAD-style trackball camera (left/middle/right-drag orbit with roll, Shift-drag pan, direct camera tracking), picking, selection overlay, labels, HUD, axis gizmo |
 | `scene.rs` | CPU scene mesh: board slab/sides, copper pours/tracks/pads/vias with display-only join/offset geometry, silk, component envelopes, layer stack, thermal overlay mesh |
 | `renderer3d.rs` + `.wgsl` | wgpu offscreen target, MSAA, depth, shaders, egui callback compositing |
 | `sidebar.rs` | Layers/Parts/Nets/Issues/Analyze navigator |
@@ -659,11 +659,12 @@ Adapters must not claim a result is valid beyond its model. See
     corrections, dispersion, radiation, lossy transients and field-solver
     validation are absent; stackup copper/loss-tangent values are not
     automatically taken from the board.
-18. **2D/3D track joins and 3D Z offsets are visual only.** Round vertex
-    joins/caps and synthetic separation between board, pours, tracks, pads and
-    vias make the views readable and avoid depth fighting. They are not part
-    of the imported geometry or any electrical/thermal calculation; analysis
-    uses the `Board` tracks, lengths, stackup and zone data.
+18. **2D/3D track joins, substrate defaults and 3D Z offsets are visual only.**
+    Round vertex joins/caps, the neutral fallback mask color, pour tint and
+    synthetic separation between board, pours, tracks, pads and vias make the
+    views readable and avoid depth fighting. They are not part of the imported
+    geometry or any electrical/thermal calculation; analysis uses the `Board`
+    tracks, lengths, stackup and zone data.
 
 ## 10. Related documents
 
