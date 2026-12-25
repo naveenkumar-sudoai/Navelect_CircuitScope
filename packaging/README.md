@@ -6,10 +6,10 @@
 current user:
 
 - `~/.local/bin/circuitscope`
-- `~/.local/share/applications/navilect-circuitscope.desktop`
-- `~/.local/share/icons/hicolor/256x256/apps/navilect-circuitscope.png`
+- `~/.local/share/applications/navelect-circuitscope.desktop`
+- `~/.local/share/icons/hicolor/256x256/apps/navelect-circuitscope.png`
 
-Set `PREFIX=/opt/navilect` (or another writable prefix) for a different install
+Set `PREFIX=/opt/navelect` (or another writable prefix) for a different install
 location. This is a convenience installer, not a signed distro package.
 
 ```bash

@@ -10,7 +10,7 @@ use circuitscope::{CircuitScopeApp, LaunchOptions, LeftTab, ViewMode};
 use eframe::egui;
 
 const USAGE: &str = "\
-Navilect CircuitScope — KiCad PCB inspection, visualization and analysis workspace
+Navelect CircuitScope — KiCad PCB inspection, visualization and analysis workspace
 
 USAGE:
     circuitscope [PROJECT] [OPTIONS]
@@ -117,15 +117,15 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if options.version {
-        println!("Navilect CircuitScope {}", env!("CARGO_PKG_VERSION"));
+        println!("Navelect CircuitScope {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
 
     let viewport = egui::ViewportBuilder::default()
         .with_inner_size([options.width as f32, options.height as f32])
         .with_min_inner_size([1100.0, 700.0])
-        .with_title("Navilect CircuitScope")
-        .with_app_id("navilect-circuitscope")
+        .with_title("Navelect CircuitScope")
+        .with_app_id("navelect-circuitscope")
         .with_icon(window_icon());
 
     let native_options = eframe::NativeOptions {
@@ -153,14 +153,14 @@ fn main() -> ExitCode {
         analyze_signal: options.analyze_signal,
     };
     let result = eframe::run_native(
-        "Navilect CircuitScope",
+        "Navelect CircuitScope",
         native_options,
         Box::new(move |cc| Ok(Box::new(CircuitScopeApp::new(cc, launch)))),
     );
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("failed to start Navilect CircuitScope: {error}");
+            eprintln!("failed to start Navelect CircuitScope: {error}");
             ExitCode::from(1)
         }
     }

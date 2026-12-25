@@ -1,4 +1,4 @@
-# Navilect CircuitScope
+# Navelect CircuitScope
 
 **Design. Analyze. Visualize. Understand.**
 
@@ -7,7 +7,7 @@ KiCad project, reads the real board geometry and lets you inspect it in a shared
 2D/3D view — with an architecture built for solver-backed analysis rather than
 simulated-looking decoration.
 
-![Navilect CircuitScope welcome screen](docs/images/welcome.png)
+![Navelect CircuitScope welcome screen](docs/images/welcome.png)
 
 > **Analysis preview (0.1.0).** Import, structural validation, component
 > inspection, 2D/3D visualisation and a first analysis slice are implemented.

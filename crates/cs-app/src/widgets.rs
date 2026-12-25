@@ -200,7 +200,7 @@ pub fn brand(ui: &mut Ui) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = -1.0;
             ui.label(
-                RichText::new("N A V I L E C T")
+                RichText::new("N A V E L E C T")
                     .font(FontId::new(8.5, family_semibold()))
                     .color(TEXT_MUTED),
             );

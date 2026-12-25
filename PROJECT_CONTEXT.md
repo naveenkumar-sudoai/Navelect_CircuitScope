@@ -1,4 +1,4 @@
-# Navilect CircuitScope — Project Context
+# Navelect CircuitScope — Project Context
 
 > Read this file first, then [ARCHITECTURE.md](ARCHITECTURE.md),
 > [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md), and
@@ -8,7 +8,7 @@
 
 ## 1. What this is
 
-Navilect CircuitScope is a native desktop PCB engineering workspace. Its goal
+Navelect CircuitScope is a native desktop PCB engineering workspace. Its goal
 is to turn an ordinary KiCad project into:
 
 1. an intelligible physical board (2D and 3D),
@@ -17,7 +17,7 @@ is to turn an ordinary KiCad project into:
 4. solver-backed thermal, current/return-path, parasitic and electromagnetic
    studies that are mapped onto the real board geometry.
 
-Publisher: **Navilect**. Tagline: **Design. Analyze. Visualize. Understand.**
+Publisher: **Navelect**. Tagline: **Design. Analyze. Visualize. Understand.**
 
 The product is intentionally UI-first but **not** results-first: a beautiful
 overlay must never imply more physical fidelity than the underlying model has.

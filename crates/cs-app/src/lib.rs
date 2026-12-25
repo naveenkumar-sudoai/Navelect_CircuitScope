@@ -1,4 +1,4 @@
-//! Navilect CircuitScope application library.
+//! Navelect CircuitScope application library.
 //!
 //! The binary in `main.rs` is intentionally thin. All workspace logic lives in
 //! testable modules so the application remains extensible and headless tests

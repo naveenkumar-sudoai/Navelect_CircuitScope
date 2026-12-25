@@ -239,7 +239,7 @@ impl CircuitScopeApp {
     ) {
         match result {
             Ok(project) => {
-                let title = format!("{} — Navilect CircuitScope", project.name);
+                let title = format!("{} — Navelect CircuitScope", project.name);
                 let mut document = Document::new(project);
                 let mut launch_errors = Vec::new();
                 let apply_initial = self.initial_display_pending;

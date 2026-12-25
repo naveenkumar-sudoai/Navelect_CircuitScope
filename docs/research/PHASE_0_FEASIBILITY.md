@@ -1,7 +1,7 @@
 # Phase 0 Technical and Feasibility Report
 
 **Date:** 2026-12-24  
-**Author:** Navilect CircuitScope development  
+**Author:** Navelect CircuitScope development  
 **Scope:** Foundation research for a native KiCad-first PCB engineering
 workspace. This report covers import, UI/rendering technology, solver
 candidates, licensing and the recommended delivery sequence. It is not a

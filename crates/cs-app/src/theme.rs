@@ -1,4 +1,4 @@
-//! Visual language for Navilect CircuitScope.
+//! Visual language for Navelect CircuitScope.
 //!
 //! The application stays dark by design: engineering data is the brightest
 //! thing on screen. Teal marks interaction and current selection, amber marks

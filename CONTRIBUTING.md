@@ -1,4 +1,4 @@
-# Contributing to Navilect CircuitScope
+# Contributing to Navelect CircuitScope
 
 ## Getting set up
 

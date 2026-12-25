@@ -74,7 +74,7 @@ without an explicit licensing decision.
 | JetBrains Mono Regular Nerd Font build | SIL Open Font License 1.1 | `crates/cs-app/assets/fonts/` |
 | Inter OFL text | OFL 1.1 | `crates/cs-app/assets/fonts/OFL-Inter.txt` |
 | JetBrains Mono OFL text | OFL 1.1 | `crates/cs-app/assets/fonts/OFL-JetBrainsMono.txt` |
-| Navilect CircuitScope icon | Navilect-generated asset | `crates/cs-app/assets/icon.png` |
+| Navelect CircuitScope icon | Navelect-generated asset | `crates/cs-app/assets/icon.png` |
 
 The JetBrains Mono file is a Nerd Font build used for glyph fallback. Confirm
 the Nerd Fonts patch provenance before redistributing if this matters to your

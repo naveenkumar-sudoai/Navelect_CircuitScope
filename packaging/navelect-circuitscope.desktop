@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=Navilect CircuitScope
+Name=Navelect CircuitScope
 GenericName=PCB Engineering Studio
 Comment=Import, inspect, visualize and analyze KiCad PCB projects
-Keywords=KiCad;PCB;Electronics;CircuitScope;Navilect;
+Keywords=KiCad;PCB;Electronics;CircuitScope;Navelect;
 Exec=circuitscope %f
 TryExec=circuitscope
-Icon=navilect-circuitscope
+Icon=navelect-circuitscope
 Terminal=false
 Categories=Development;Electronics;Engineering;
 StartupNotify=true
-StartupWMClass=navilect-circuitscope
+StartupWMClass=navelect-circuitscope

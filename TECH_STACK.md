@@ -144,7 +144,7 @@ Font assets:
 
 - Inter — SIL Open Font License 1.1.
 - JetBrains Mono — SIL Open Font License 1.1.
-- The application icon is a generated Navilect asset.
+- The application icon is a generated Navelect asset.
 
 The full direct dependency table and system requirements are in
 [DEPENDENCIES.md](DEPENDENCIES.md).

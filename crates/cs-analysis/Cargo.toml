@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "First-order thermal and signal-integrity analysis engines for Navilect CircuitScope"
+description = "First-order thermal and signal-integrity analysis engines for Navelect CircuitScope"
 
 [dependencies]
 circuitscope-core = { path = "../cs-core" }

@@ -1,4 +1,4 @@
-//! Core, UI-independent data model for Navilect CircuitScope.
+//! Core, UI-independent data model for Navelect CircuitScope.
 //!
 //! All two-dimensional board coordinates are stored in millimetres in KiCad's
 //! board convention: X grows to the right and Y grows downwards. The 3D

@@ -75,7 +75,7 @@ fn welcome_copy(ui: &mut Ui, width: f32, status: WelcomeStatus<'_>) -> Option<We
     let mut action = None;
     ui.spacing_mut().item_spacing = vec2(10.0, 8.0);
     ui.label(
-        RichText::new("N A V I L E C T   /   P C B   E N G I N E E R I N G   S T U D I O")
+        RichText::new("N A V E L E C T   /   P C B   E N G I N E E R I N G   S T U D I O")
             .font(FontId::new(9.5, theme::family_semibold()))
             .color(theme::ACCENT),
     );
@@ -160,10 +160,10 @@ fn welcome_copy(ui: &mut Ui, width: f32, status: WelcomeStatus<'_>) -> Option<We
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                badge(ui, "FOUNDATION PREVIEW", theme::ACCENT);
+                badge(ui, "ANALYSIS PREVIEW", theme::ACCENT);
                 ui.label(
                     RichText::new(
-                        "Import + visual validation. Simulation adapters are the next phase.",
+                        "Import + 2D/3D + first-order thermal/SI. Full-physics solvers are next.",
                     )
                     .font(FontId::new(10.5, egui::FontFamily::Proportional))
                     .color(theme::TEXT_MUTED),
